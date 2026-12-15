@@ -213,4 +213,34 @@ test('New HelloBlocks hardware, display, sensor, comms, and loop blocks round-tr
   assert.ok(compiled.hexLines.length >= 3);
 });
 
+test('Real ElectroLab board targets ATmega328P-PU 16 MHz and tracks live LCD, Matrix, NeoPixel, Servo & Stepper peripherals', () => {
+  const showcase = SKETCH_PRESETS.find((p) => p.id === 'electrolab-showcase')!;
+  const compiled = compileSketch(showcase.code, 'electrolab');
+  assert.equal(compiled.ok, true);
+  assert.equal(compiled.clockMHz, 16);
+  assert.match(compiled.mcu, /ATmega328P-PU/);
+  assert.equal(compiled.flashMaxBytes, 32256);
+  assert.equal(compiled.sramMaxBytes, 2048);
+
+  const trace = traceCode(showcase.code, 'electrolab', DEFAULT_BOARD_INPUTS, 1);
+  assert.equal(trace.errors.length, 0);
+  const last = trace.steps[trace.steps.length - 1];
+  assert.equal(last.peripherals.lcd[0], 'ElectroLab Live!');
+  assert.equal(last.peripherals.lcd[1], 'Smile + Gold LED');
+  assert.equal(last.peripherals.matrixIcon, 'smile');
+  assert.deepEqual(last.peripherals.rgbLed, [40, 230, 110]);
+  assert.deepEqual(last.peripherals.neoPixel, [255, 160, 0]);
+
+  const robotics = SKETCH_PRESETS.find((p) => p.id === 'electrolab-robotics')!;
+  const roboTrace = traceCode(robotics.code, 'electrolab', DEFAULT_BOARD_INPUTS, 1);
+  const roboLast = roboTrace.steps[roboTrace.steps.length - 1];
+  assert.equal(roboLast.peripherals.servoAngle, 150);
+  assert.equal(roboLast.peripherals.stepperAngle, 180);
+  assert.equal(roboLast.peripherals.rtcTime, '14:30:00');
+  assert.equal(roboLast.peripherals.sdLastFile, 'sonar.csv');
+  assert.ok(roboLast.peripherals.ultrasonicCm !== null && roboLast.peripherals.ultrasonicCm > 0);
+  assert.equal(roboLast.peripherals.lcd[1], `Dist: ${roboLast.peripherals.ultrasonicCm} cm`);
+});
+
+
 

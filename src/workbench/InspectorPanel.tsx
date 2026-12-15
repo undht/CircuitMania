@@ -124,14 +124,14 @@ export const InspectorPanel: React.FC = React.memo(function InspectorPanel() {
               </h3>
 
               {/* Analog Sliders */}
-              {(board === 'arduino-uno' ? ['A0', 'A1'] : ['A0', 'A1']).map((pin) => {
+              {['A0', 'A1'].map((pin) => {
                 const val = inputs.analogs[pin] ?? 512;
                 const label =
                   pin === 'A0'
-                    ? board === 'arduino-uno'
-                      ? 'Potentiometer A0'
-                      : 'Rotary Dial A0'
-                    : 'Thermal / Light Sensor A1';
+                    ? 'Potentiometer (A0)'
+                    : board === 'electrolab'
+                      ? 'TMP36 / TEMT6000 / DHT22 (A1)'
+                      : 'Light / Temp Sensor (A1)';
                 return (
                   <div key={pin} className="flex flex-col gap-1">
                     <div className="flex items-center justify-between text-xs">
@@ -157,7 +157,7 @@ export const InspectorPanel: React.FC = React.memo(function InspectorPanel() {
 
               {/* Tactile Buttons */}
               <div className="flex items-center gap-2 pt-1 flex-wrap">
-                {(board === 'arduino-uno' ? ['D2'] : ['SW1', 'SW2']).map((btn) => {
+                {(board === 'arduino-uno' ? ['D2'] : ['SW1', 'SW2', 'SW3', 'SW4', 'TILT']).map((btn) => {
                   const pressed = Boolean(inputs.buttons[btn]);
                   return (
                     <button
@@ -165,13 +165,13 @@ export const InspectorPanel: React.FC = React.memo(function InspectorPanel() {
                       type="button"
                       aria-pressed={pressed}
                       onClick={() => toggleButtonInput(btn)}
-                      className={`h-8 px-3 rounded border text-xs font-medium transition-colors ${
+                      className={`h-8 px-2.5 rounded border text-xs font-medium transition-colors ${
                         pressed
                           ? 'bg-accent-primary text-white border-accent-primary'
                           : 'bg-elevated text-primary border-subtle hover:bg-hover'
                       }`}
                     >
-                      {btn}: {pressed ? 'HIGH (Pressed)' : 'LOW (Released)'}
+                      {btn}: {pressed ? 'HIGH' : 'LOW'}
                     </button>
                   );
                 })}

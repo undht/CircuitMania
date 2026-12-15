@@ -57,7 +57,7 @@ function buildAssemblyAndBytes(
   emit(
     board === 'arduino-uno'
       ? '0000: JMP  __init_atmega328p   ; Reset vector (16 MHz)'
-      : '0000: JMP  __init_electrolab   ; Reset vector (48 MHz)',
+      : '0000: JMP  __init_electrolab   ; ATmega328P-PU (16 MHz, Uno compat)',
     [0x0c, 0x94, 0x34, 0x00]
   );
   emit('0004: CALL init_timers         ; Timer0 millis() + PWM prescaler', [0x0e, 0x94, 0x5c, 0x00]);
@@ -441,21 +441,21 @@ export function compileSketch(
   }
 
   const isUno = board === 'arduino-uno';
-  const baseFlash = isUno ? 924 : 1480; // Arduino core runtime vs ElectroLab HAL runtime
-  const baseSram = isUno ? 18 : 64;
+  const baseFlash = isUno ? 924 : 1180; // Arduino core runtime + ElectroLab I2C/module helpers
+  const baseSram = isUno ? 18 : 34;
   const flashBytes = baseFlash + bytes.length * 4;
   const sramBytes = baseSram + sramExtra;
 
   return {
     ok: !hasError,
     target: board,
-    boardLabel: isUno ? 'Arduino Uno R3' : 'ElectroLab Trainer Board',
-    mcu: isUno ? 'ATmega328P (AVR 8-bit)' : 'ElectroLab MCU32 (ARM Cortex-M0+)',
-    clockMHz: isUno ? 16 : 48,
+    boardLabel: isUno ? 'Arduino Uno R3' : 'ElectroLab (ATmega328P-PU)',
+    mcu: isUno ? 'ATmega328P (AVR 8-bit)' : 'ATmega328P-PU (Arduino Uno compat)',
+    clockMHz: 16,
     flashBytes,
-    flashMaxBytes: isUno ? 32256 : 65536,
+    flashMaxBytes: 32256,
     sramBytes,
-    sramMaxBytes: isUno ? 2048 : 8192,
+    sramMaxBytes: 2048,
     diagnostics,
     hexLines,
     assemblyPreview: options?.light ? [] : asm,

@@ -138,11 +138,11 @@ const HardwareStage: React.FC<{ mobilePane: MobilePane }> = React.memo(function 
       >
         <div className="flex items-center gap-2 min-w-0 truncate">
           <span className="font-semibold text-primary whitespace-nowrap">
-            {board === 'arduino-uno' ? 'Arduino Uno R3' : 'ElectroLab Trainer'}
+            {board === 'arduino-uno' ? 'Arduino Uno R3' : 'ElectroLab'}
           </span>
           <span className="text-muted" aria-hidden="true">·</span>
           <span className="text-secondary font-code text-[11px] truncate">
-            {board === 'arduino-uno' ? 'ATmega328P' : 'ARM Cortex-M0+'} · {compileResult.clockMHz} MHz
+            {board === 'arduino-uno' ? 'ATmega328P' : 'ATmega328P-PU'} · {compileResult.clockMHz} MHz
           </span>
         </div>
         <div className="hidden sm:flex items-center gap-2 text-[11px] font-code text-secondary tabular-nums whitespace-nowrap shrink-0">

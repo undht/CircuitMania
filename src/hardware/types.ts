@@ -144,6 +144,43 @@ export interface SignalRoute {
   color: string;
 }
 
+export type ActiveModuleZone =
+  | 'mcu'
+  | 'analog'
+  | 'digital-io'
+  | 'matrix'
+  | 'rgb'
+  | 'buzzer'
+  | 'lcd'
+  | 'ultrasonic'
+  | 'neopixel'
+  | 'ir'
+  | 'wifi'
+  | 'bluetooth'
+  | 'stepper'
+  | 'servo'
+  | 'sd'
+  | 'rtc'
+  | 'dht'
+  | null;
+
+export interface BoardPeripherals {
+  lcd: [string, string];
+  matrixIcon: MatrixIconKind | 'custom';
+  matrixRows: readonly number[]; // 8 bytes, each bit 0..7 represents column 0..7
+  rgbLed: readonly [number, number, number];
+  neoPixel: readonly [number, number, number];
+  neoRainbow: boolean;
+  stepperAngle: number; // 0..359 deg
+  servoAngle: number; // 0..180 deg
+  rtcTime: string;
+  sdLastFile: string | null;
+  ultrasonicCm: number | null;
+  dhtTempC: number | null;
+  dhtHumPct: number | null;
+  activeZone: ActiveModuleZone;
+}
+
 export interface TraceStep {
   index: number;
   phase: 'global' | 'setup' | 'loop';
@@ -167,6 +204,7 @@ export interface TraceStep {
   sevenSegValue: string;
   motors: { M1: number; M2: number };
   buzzer: { active: boolean; pin: string | null; freqHz: number };
+  peripherals: BoardPeripherals;
 }
 
 export interface PinWaveformSample {

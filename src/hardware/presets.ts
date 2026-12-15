@@ -101,35 +101,69 @@ void loop() {
 }`,
   },
   {
-    id: 'electrolab-chaser',
+    id: 'electrolab-showcase',
     board: 'electrolab',
-    title: 'ElectroLab LED Bank & 7-Seg',
-    summary: 'Walks across ElectroLab LEDs L0–L3, displays the active channel on the 7-segment readout, and pulses Motor M1.',
+    title: 'ElectroLab LCD, Matrix & NeoPixel',
+    summary: 'Drives the real LCD 1602 I2C, 8×8 LED Matrix, RGB LED, WS2812 NeoPixel, D-pad LEDs, and piezo buzzer.',
     code: `#include <ElectroLab.h>
 
 void setup() {
   Serial.begin(9600);
-  elSevenSeg(0);
-  elSetMotor(1, 0);
+  lcdInit(16, 2, 0x27);
+  matrixInit(0x70);
+  neoInit(6, 1);
+  lcdPrint(0, 0, "ElectroLab Live!");
 }
 
 void loop() {
-  for (int i = 0; i < 4; i++) {
-    elSetLed(i, HIGH);
-    elSevenSeg(i + 1);
-    elSetMotor(1, (i + 1) * 60);
-    delay(220);
-    elSetLed(i, LOW);
-  }
-  Serial.println("Cycle Complete");
-  delay(300);
+  matrixIcon("heart");
+  setRgbLed(9, 10, 11, 255, 60, 180);
+  neoSetPixel(0, 0, 210, 255);
+  elSetLed(0, HIGH);
+  lcdPrint(0, 1, "Heart + Cyan LED");
+  tone(8, 523, 180);
+  delay(260);
+  elSetLed(0, LOW);
+  matrixIcon("smile");
+  setRgbLed(9, 10, 11, 40, 230, 110);
+  neoSetPixel(0, 255, 160, 0);
+  elSetLed(3, HIGH);
+  lcdPrint(0, 1, "Smile + Gold LED");
+  delay(260);
+  elSetLed(3, LOW);
+}`,
+  },
+  {
+    id: 'electrolab-robotics',
+    board: 'electrolab',
+    title: 'ElectroLab Ultrasonic, Servo & Stepper',
+    summary: 'Measures HC-SR04 distance, sweeps the 9g Servo 0–180°, steps the 28BYJ-48 motor, and logs to LCD & microSD.',
+    code: `#include <ElectroLab.h>
+
+void setup() {
+  Serial.begin(9600);
+  lcdInit(16, 2, 0x27);
+  rtcSetTime(14, 30, 0);
+  lcdPrint(0, 0, "Sonar & Motors");
+}
+
+void loop() {
+  int dist = readSensor("ultrasonic", 7, 8);
+  lcdPrint(0, 1, "Dist: " + dist + " cm");
+  servoWrite(6, 45);
+  stepperMove(1, 12, 512);
+  delay(220);
+  servoWrite(6, 150);
+  stepperMove(1, 12, 512);
+  sdWrite("sonar.csv", dist);
+  delay(220);
 }`,
   },
   {
     id: 'electrolab-thermal-fan',
     board: 'electrolab',
-    title: 'Thermal Fan & Sensor Control',
-    summary: 'Reads ElectroLab sensor A1, scales speed to Motor M1, updates the 7-segment temperature display, and warns via LED L7 + buzzer.',
+    title: 'Thermal Station (TMP36 / Stepper / LCD)',
+    summary: 'Reads ElectroLab sensor A1, scales speed to Motor M1, updates LCD readout, and warns via LED L7 + buzzer.',
     defaultInputs: {
       analogs: { A0: 640, A1: 780, A2: 320 },
     },
@@ -157,34 +191,6 @@ void loop() {
     Serial.println("NORMAL: Low Fan");
   }
   delay(350);
-}`,
-  },
-  {
-    id: 'electrolab-synth',
-    board: 'electrolab',
-    title: 'ElectroLab Melody & Strobe',
-    summary: 'Plays a 3-note piezo chime on the ElectroLab synth module while flashing alternating logic LEDs.',
-    code: `#include <ElectroLab.h>
-
-void setup() {
-  elSevenSeg(88);
-}
-
-void loop() {
-  elSetLed(0, HIGH);
-  elSetLed(2, HIGH);
-  tone(8, 440, 180);
-  elSevenSeg(44);
-  delay(120);
-  elSetLed(0, LOW);
-  elSetLed(2, LOW);
-  elSetLed(1, HIGH);
-  elSetLed(3, HIGH);
-  tone(8, 587, 180);
-  elSevenSeg(58);
-  delay(120);
-  elSetLed(1, LOW);
-  elSetLed(3, LOW);
 }`,
   },
 ];

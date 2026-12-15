@@ -5,9 +5,12 @@ import {
   ARDUINO_DIGITAL_PINS,
   formatDurationUs,
   getBlockCategory,
+  type ActiveModuleZone,
   type BlockProgram,
   type BoardInputs,
+  type BoardPeripherals,
   type BoardType,
+  type MatrixIconKind,
   type PinState,
   type PinWaveformSample,
   type ProgramBlock,
@@ -21,12 +24,39 @@ export const DEFAULT_BOARD_INPUTS: BoardInputs = {
     D2: false,
     SW1: false,
     SW2: false,
+    SW3: false,
+    SW4: false,
+    TILT: false,
   },
   analogs: {
     A0: 640,
     A1: 512,
     A2: 320,
   },
+};
+
+const MATRIX_PRESET_ROWS: Record<MatrixIconKind, readonly number[]> = {
+  clear: [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+  heart: [0x00, 0x66, 0xff, 0xff, 0xff, 0x7e, 0x3c, 0x18],
+  smile: [0x3c, 0x42, 0xa5, 0x81, 0xa5, 0x99, 0x42, 0x3c],
+  arrow: [0x18, 0x3c, 0x7e, 0xff, 0x18, 0x18, 0x18, 0x18],
+};
+
+const INITIAL_PERIPHERALS: BoardPeripherals = {
+  lcd: ['ElectroLab Ready', 'ATmega328P 16MHz'],
+  matrixIcon: 'clear',
+  matrixRows: MATRIX_PRESET_ROWS.clear,
+  rgbLed: [0, 0, 0],
+  neoPixel: [0, 0, 0],
+  neoRainbow: false,
+  stepperAngle: 0,
+  servoAngle: 90,
+  rtcTime: '12:00:00',
+  sdLastFile: null,
+  ultrasonicCm: null,
+  dhtTempC: null,
+  dhtHumPct: null,
+  activeZone: null,
 };
 
 const ARDUINO_COMPONENT_MAP: Record<string, string> = {
@@ -46,30 +76,35 @@ const ARDUINO_COMPONENT_MAP: Record<string, string> = {
 };
 
 const ELECTROLAB_COMPONENT_MAP: Record<string, string> = {
-  L0: 'Logic LED L0',
-  L1: 'Logic LED L1',
-  L2: 'Logic LED L2',
-  L3: 'Logic LED L3',
-  L4: 'Logic LED L4',
-  L5: 'Logic LED L5',
-  L6: 'Logic LED L6',
-  L7: 'Logic LED L7',
-  M1: 'Motor / Relay M1',
-  M2: 'Motor / Relay M2',
-  '7SEG': '7-Segment Display',
-  BUZZ: 'Piezo Synth Buzzer',
-  SW1: 'Tactile Switch SW1',
-  SW2: 'Tactile Switch SW2',
-  A0: 'Rotary Dial A0',
-  A1: 'Thermal / Light Sensor A1',
-  TX: 'ElectroLab UART TX',
+  L0: 'D-Pad Red LED (SW1)',
+  L1: 'D-Pad Blue LED (SW2)',
+  L2: 'D-Pad Yellow LED (SW3)',
+  L3: 'D-Pad Green LED (SW4)',
+  L4: 'Matrix / Digital Out 4',
+  L5: 'Matrix / Digital Out 5',
+  L6: 'Matrix / Digital Out 6',
+  L7: 'Status Alert LED (L7)',
+  M1: 'Stepper 28BYJ-48',
+  M2: 'Servo 9g (0-180°)',
+  '7SEG': 'LCD 1602 I2C Display',
+  BUZZ: 'Piezo Buzzer (Zone 03)',
+  SW1: 'Red Pushbutton (Top)',
+  SW2: 'Blue Pushbutton (Left)',
+  SW3: 'Yellow Pushbutton (Right)',
+  SW4: 'Green Pushbutton (Bottom)',
+  TILT: 'TILT Sensor (Zone 02)',
+  A0: 'Potentiometer (Zone 01)',
+  A1: 'TMP36 / TEMT6000 (Zone 01)',
+  A2: 'Microphone (Zone 01)',
+  TX: 'USB / UART Bridge',
 };
 
 export function resolvePinKey(rawPin: string, vars: Record<string, number | string | boolean>, board: BoardType): string {
   const trimmed = rawPin.trim();
   if (/^A[0-5]$/i.test(trimmed)) return trimmed.toUpperCase();
   if (/^L[0-7]$/i.test(trimmed)) return trimmed.toUpperCase();
-  if (/^SW[12]$/i.test(trimmed)) return trimmed.toUpperCase();
+  if (/^SW[1-4]$/i.test(trimmed)) return trimmed.toUpperCase();
+  if (/^TILT$/i.test(trimmed)) return 'TILT';
   if (/^M[12]$/i.test(trimmed)) return trimmed.toUpperCase();
   if (/^D\d+$/i.test(trimmed)) return trimmed.toUpperCase();
   if (trimmed === 'LED_BUILTIN') return 'D13';
@@ -138,7 +173,7 @@ function createInitialPins(board: BoardType, inputs: BoardInputs): Record<string
         lastActiveStep: -1,
       };
     }
-    for (const sw of ['SW1', 'SW2']) {
+    for (const sw of ['SW1', 'SW2', 'SW3', 'SW4', 'TILT']) {
       pins[sw] = {
         pin: sw,
         mode: 'INPUT',
@@ -247,10 +282,10 @@ export function evaluateExpr(
   const expr = rawExpr.trim();
   if (!expr) return 0;
 
-  // String literal
+  // Pure single string literal (must not contain internal quotes from concatenation like "A" + x + "B")
   if (
-    (expr.startsWith('"') && expr.endsWith('"') && expr.length >= 2) ||
-    (expr.startsWith("'") && expr.endsWith("'") && expr.length >= 2)
+    (expr.startsWith('"') && expr.endsWith('"') && expr.length >= 2 && !expr.slice(1, -1).includes('"')) ||
+    (expr.startsWith("'") && expr.endsWith("'") && expr.length >= 2 && !expr.slice(1, -1).includes("'"))
   ) {
     return expr.slice(1, -1);
   }
@@ -346,7 +381,7 @@ export function evaluateExpr(
     }
     if (fn === 'digitalRead' && args[0]) {
       const pin = resolvePinKey(args[0], vars, board);
-      if (pin === 'D2' || pin === 'SW1' || pin === 'SW2') {
+      if (pin in inputs.buttons) {
         return inputs.buttons[pin] ? 1 : 0;
       }
       return 0;
@@ -529,7 +564,13 @@ export function simulateProgram(
     pin: null,
     freqHz: 0,
   };
+  let curPeripherals: BoardPeripherals = INITIAL_PERIPHERALS;
+  let lastPeripheralsSnap: BoardPeripherals = INITIAL_PERIPHERALS;
   const EMPTY_CHANGED: string[] = [];
+
+  const updatePeripherals = (patch: Partial<BoardPeripherals>) => {
+    curPeripherals = { ...curPeripherals, ...patch };
+  };
 
   const recordStep = (opts: {
     phase: 'global' | 'setup' | 'loop';
@@ -542,6 +583,7 @@ export function simulateProgram(
     signalRoute: SignalRoute | null;
     narration: string;
     changedVars?: string[];
+    activeZone?: ActiveModuleZone;
   }) => {
     if (steps.length >= MAX_STEPS) return;
     const startTimeUs = currentTimeUs;
@@ -573,6 +615,15 @@ export function simulateProgram(
       lastBuzzerSnap = { active: buzzer.active, pin: buzzer.pin, freqHz: buzzer.freqHz };
     }
 
+    const stepZone = opts.activeZone ?? null;
+    if (curPeripherals !== lastPeripheralsSnap || curPeripherals.activeZone !== stepZone) {
+      lastPeripheralsSnap =
+        curPeripherals.activeZone === stepZone
+          ? curPeripherals
+          : { ...curPeripherals, activeZone: stepZone };
+      curPeripherals = lastPeripheralsSnap;
+    }
+
     steps.push({
       index: steps.length,
       phase: opts.phase,
@@ -596,6 +647,7 @@ export function simulateProgram(
       sevenSegValue,
       motors: lastMotorsSnap,
       buzzer: lastBuzzerSnap,
+      peripherals: lastPeripheralsSnap,
     });
   };
 
@@ -733,6 +785,7 @@ export function simulateProgram(
             },
             narration: `Sample 10-bit ADC from ${comp} (${pinKey} → MCU): ${reading}/1023 (${volts}V) stored in ${block.varName} (112 µs conversion).`,
             changedVars: [block.varName],
+            activeZone: 'analog',
           });
           break;
         }
@@ -764,6 +817,7 @@ export function simulateProgram(
             },
             narration: `Read logic state from ${comp} (${pinKey} → MCU): ${val ? 'HIGH (1)' : 'LOW (0)'} stored in ${block.varName} (5 µs).`,
             changedVars: [block.varName],
+            activeZone: 'digital-io',
           });
           break;
         }
@@ -848,6 +902,7 @@ export function simulateProgram(
               color: '#f59e0b',
             },
             narration: `Generate ${freq} Hz square wave on ${pinKey} → ${comp}${durMs > 0 ? ` for ${durMs} ms` : ' (continuous until noTone)'}.`,
+            activeZone: 'buzzer',
           });
           if (durMs > 0) {
             buzzer = { active: false, pin: null, freqHz: 0 };
@@ -884,6 +939,7 @@ export function simulateProgram(
               color: '#64748b',
             },
             narration: `Stop square wave timer on ${pinKey} → ${comp} (8 µs).`,
+            activeZone: 'buzzer',
           });
           break;
         }
@@ -900,7 +956,8 @@ export function simulateProgram(
             pins[pinKey].pwm = Math.round((angle / 180) * 255);
             pins[pinKey].digital = 1;
           }
-          const comp = getComponentName(pinKey, board);
+          updatePeripherals({ servoAngle: angle });
+          const comp = board === 'electrolab' ? 'Servo 9g (0-180°)' : getComponentName(pinKey, board);
           recordStep({
             phase,
             loopIteration,
@@ -918,6 +975,7 @@ export function simulateProgram(
               color: '#8b5cf6',
             },
             narration: `Send 50 Hz servo pulse (${pulseUs} µs high) on ${pinKey} → ${comp} to rotate arm to ${angle}° (20 ms frame).`,
+            activeZone: 'servo',
           });
           break;
         }
@@ -1057,7 +1115,8 @@ export function simulateProgram(
               label: isHigh ? 'LED ON (5V)' : 'LED OFF (0V)',
               color: isHigh ? '#ec4899' : '#64748b',
             },
-            narration: `Switch ElectroLab Logic Bank ${pinKey} ${isHigh ? 'ON (5.0V)' : 'OFF (0.0V)'} in 6 µs.`,
+            narration: `Switch ElectroLab ${comp} ${isHigh ? 'ON (5.0V)' : 'OFF (0.0V)'} in 6 µs.`,
+            activeZone: 'digital-io',
           });
           break;
         }
@@ -1072,6 +1131,11 @@ export function simulateProgram(
           if (pins[block.channel]) {
             pins[block.channel].pwm = speed;
             pins[block.channel].digital = speed > 0 ? 1 : 0;
+          }
+          if (block.channel === 'M1') {
+            updatePeripherals({ stepperAngle: (curPeripherals.stepperAngle + Math.round(speed * 0.45)) % 360 });
+          } else {
+            updatePeripherals({ servoAngle: Math.round((speed / 255) * 180) });
           }
           const comp = getComponentName(block.channel, board);
           recordStep({
@@ -1090,7 +1154,8 @@ export function simulateProgram(
               label: `${block.channel} ${pct}% PWM`,
               color: '#ec4899',
             },
-            narration: `Drive ElectroLab H-Bridge ${comp} at ${pct}% power (${speed}/255 PWM) in 24 µs.`,
+            narration: `Drive ElectroLab ${comp} at ${pct}% power (${speed}/255 PWM) in 24 µs.`,
+            activeZone: block.channel === 'M2' ? 'servo' : 'stepper',
           });
           break;
         }
@@ -1102,6 +1167,9 @@ export function simulateProgram(
           if (pins['7SEG']) {
             pins['7SEG'].digital = 1;
           }
+          updatePeripherals({
+            lcd: [curPeripherals.lcd[0], `Display: ${sevenSegValue}`.padEnd(16, ' ').slice(0, 16)],
+          });
           recordStep({
             phase,
             loopIteration,
@@ -1112,13 +1180,14 @@ export function simulateProgram(
             targetPin: '7SEG',
             signalRoute: {
               from: 'MCU',
-              to: '7-Segment Display',
+              to: 'LCD 1602 I2C',
               pin: '7SEG',
               kind: 'display',
               label: `DISP [${sevenSegValue}]`,
               color: '#f43f5e',
             },
-            narration: `Shift segment bitmask to ElectroLab Dual 7-Segment Display → "${sevenSegValue}" (28 µs).`,
+            narration: `Write value "${sevenSegValue}" to ElectroLab LCD 1602 I2C display (28 µs).`,
+            activeZone: 'lcd',
           });
           break;
         }
@@ -1247,6 +1316,7 @@ export function simulateProgram(
               touchedPins.add(pk);
             }
           }
+          updatePeripherals({ rgbLed: [r, g, b] });
           recordStep({
             phase,
             loopIteration,
@@ -1264,6 +1334,7 @@ export function simulateProgram(
               color: '#f59e0b',
             },
             narration: `Drive RGB LED channels (${rPin}=${r}, ${gPin}=${g}, ${bPin}=${b}) via 3× hardware PWM (36 µs).`,
+            activeZone: 'rgb',
           });
           break;
         }
@@ -1278,6 +1349,9 @@ export function simulateProgram(
           if (pins[targetPin]) {
             pins[targetPin].pwm = spd;
             pins[targetPin].digital = spd > 0 ? 1 : 0;
+          }
+          if (spd > 0) {
+            updatePeripherals({ stepperAngle: (curPeripherals.stepperAngle + 45) % 360 });
           }
           recordStep({
             phase,
@@ -1296,6 +1370,7 @@ export function simulateProgram(
               color: '#874d8c',
             },
             narration: `Set DC Motor #${block.channel} direction ${block.dir} at PWM ${spd}/255 (24 µs).`,
+            activeZone: 'stepper',
           });
           break;
         }
@@ -1309,6 +1384,10 @@ export function simulateProgram(
             pins[targetPin].digital = 1;
             pins[targetPin].pwm = 180;
           }
+          const deltaDeg = Math.round((stepCnt / 2048) * 360) || (stepCnt >= 0 ? 30 : -30);
+          updatePeripherals({
+            stepperAngle: (((curPeripherals.stepperAngle + deltaDeg) % 360) + 360) % 360,
+          });
           recordStep({
             phase,
             loopIteration,
@@ -1319,13 +1398,14 @@ export function simulateProgram(
             targetPin,
             signalRoute: {
               from: 'MCU',
-              to: `Stepper #${block.motor}`,
+              to: `Stepper 28BYJ-48`,
               pin: targetPin,
               kind: 'motor',
               label: `${stepCnt} steps @ ${rpm} rpm`,
               color: '#874d8c',
             },
-            narration: `Step 4-phase motor #${block.motor} by ${stepCnt} steps at ${rpm} RPM (${formatDurationUs(durationUs)}).`,
+            narration: `Step 28BYJ-48 motor #${block.motor} by ${stepCnt} steps at ${rpm} RPM (${formatDurationUs(durationUs)}).`,
+            activeZone: 'stepper',
           });
           break;
         }
@@ -1472,39 +1552,55 @@ export function simulateProgram(
           let reading = a0;
           let unit = '';
           let dur = 112;
+          let zone: ActiveModuleZone = 'analog';
           switch (block.sensor) {
             case 'ultrasonic':
               reading = Math.round(5 + (a0 / 1023) * 180);
               unit = ' cm';
               dur = 1800;
+              zone = 'ultrasonic';
+              updatePeripherals({ ultrasonicCm: reading });
               break;
             case 'dhtTemp':
+              reading = Math.round(15 + (a1 / 1023) * 35);
+              unit = ' °C';
+              dur = 240;
+              zone = 'dht';
+              updatePeripherals({ dhtTempC: reading });
+              break;
             case 'temp':
               reading = Math.round(15 + (a1 / 1023) * 35);
               unit = ' °C';
               dur = 240;
+              zone = 'analog';
               break;
             case 'dhtHum':
               reading = Math.round(25 + (a1 / 1023) * 65);
               unit = ' %';
               dur = 240;
+              zone = 'dht';
+              updatePeripherals({ dhtHumPct: reading });
               break;
             case 'light':
               reading = Math.round((a1 / 1023) * 100);
               unit = ' %';
+              zone = 'analog';
               break;
             case 'sound':
               reading = Math.round(30 + (a0 / 1023) * 65);
               unit = ' dB';
+              zone = 'analog';
               break;
             case 'button':
             case 'tilt':
               reading = inputs.buttons[pinKey] ? 1 : 0;
               dur = 5;
+              zone = 'digital-io';
               break;
             case 'pot':
             default:
               reading = inputs.analogs[pinKey] ?? a0;
+              zone = 'analog';
               break;
           }
           vars[block.varName] = reading;
@@ -1526,6 +1622,7 @@ export function simulateProgram(
             },
             narration: `Read ${block.sensor} sensor on ${pinKey} → ${block.varName} = ${reading}${unit} (${formatDurationUs(dur)}).`,
             changedVars: [block.varName],
+            activeZone: zone,
           });
           break;
         }
@@ -1539,6 +1636,19 @@ export function simulateProgram(
               : block.kind === 'lcdInit'
                 ? `Init ${block.cols}x${block.rows} @ ${block.addr}`
                 : 'Clear display';
+          if (block.kind === 'lcdClear') {
+            updatePeripherals({ lcd: ['', ''] });
+          } else if (block.kind === 'lcdInit') {
+            updatePeripherals({ lcd: ['LCD 1602 Ready', `I2C ${block.addr}`] });
+          } else {
+            const rowIdx = Number(evaluateExpr(block.row, vars, inputs, currentTimeUs, board)) >= 1 ? 1 : 0;
+            const colIdx = Math.max(0, Math.min(15, Math.round(Number(evaluateExpr(block.col, vars, inputs, currentTimeUs, board)) || 0)));
+            const base = (curPeripherals.lcd[rowIdx] || '').padEnd(16, ' ');
+            const written = (base.slice(0, colIdx) + msg + base.slice(colIdx + msg.length)).slice(0, 16).trimEnd();
+            const nextLcd: [string, string] =
+              rowIdx === 0 ? [written, curPeripherals.lcd[1]] : [curPeripherals.lcd[0], written];
+            updatePeripherals({ lcd: nextLcd });
+          }
           serialLines.push(`[LCD] ${msg}`);
           recordStep({
             phase,
@@ -1555,13 +1665,14 @@ export function simulateProgram(
             targetPin: board === 'arduino-uno' ? 'A4' : '7SEG',
             signalRoute: {
               from: 'MCU',
-              to: 'LCD 16×2 (I2C)',
+              to: 'LCD 1602 I2C',
               pin: board === 'arduino-uno' ? 'A4' : '7SEG',
               kind: 'display',
               label: `LCD "${msg.slice(0, 14)}"`,
-              color: '#e07a68',
+              color: '#2563eb',
             },
             narration: `Send I2C LCD command: ${msg}.`,
+            activeZone: 'lcd',
           });
           break;
         }
@@ -1575,6 +1686,24 @@ export function simulateProgram(
               : block.kind === 'matrixIcon'
                 ? `Icon "${block.icon}"`
                 : `Init 8×8 @ ${block.addr}`;
+          if (block.kind === 'matrixInit') {
+            updatePeripherals({ matrixIcon: 'clear', matrixRows: MATRIX_PRESET_ROWS.clear });
+          } else if (block.kind === 'matrixIcon') {
+            updatePeripherals({
+              matrixIcon: block.icon,
+              matrixRows: MATRIX_PRESET_ROWS[block.icon] ?? MATRIX_PRESET_ROWS.clear,
+            });
+          } else {
+            const mx = Math.max(0, Math.min(7, Math.round(Number(evaluateExpr(block.x, vars, inputs, currentTimeUs, board)) || 0)));
+            const my = Math.max(0, Math.min(7, Math.round(Number(evaluateExpr(block.y, vars, inputs, currentTimeUs, board)) || 0)));
+            const nextRows = curPeripherals.matrixRows.slice();
+            if (block.state === 'HIGH') {
+              nextRows[my] = (nextRows[my] ?? 0) | (1 << (7 - mx));
+            } else {
+              nextRows[my] = (nextRows[my] ?? 0) & ~(1 << (7 - mx));
+            }
+            updatePeripherals({ matrixIcon: 'custom', matrixRows: nextRows });
+          }
           serialLines.push(`[Matrix 8x8] ${desc}`);
           recordStep({
             phase,
@@ -1591,13 +1720,14 @@ export function simulateProgram(
             targetPin: board === 'arduino-uno' ? 'A5' : '7SEG',
             signalRoute: {
               from: 'MCU',
-              to: 'LED Matrix 8×8',
+              to: 'LED Matrix 8×8 I2C',
               pin: board === 'arduino-uno' ? 'A5' : '7SEG',
               kind: 'display',
               label: desc,
-              color: '#e07a68',
+              color: '#ef4444',
             },
             narration: `Update 8×8 LED Matrix over I2C: ${desc} (320 µs).`,
+            activeZone: 'matrix',
           });
           break;
         }
@@ -1608,6 +1738,18 @@ export function simulateProgram(
           const pinKey = block.kind === 'neoInit' ? resolvePinKey(block.pin, vars, board) : (board === 'arduino-uno' ? 'D6' : 'L0');
           if (pins[pinKey]) {
             pins[pinKey].digital = block.kind === 'neoShow' && block.action === 'clear' ? 0 : 1;
+          }
+          if (block.kind === 'neoSet') {
+            const nr = Math.max(0, Math.min(255, Math.round(Number(evaluateExpr(block.r, vars, inputs, currentTimeUs, board)) || 0)));
+            const ng = Math.max(0, Math.min(255, Math.round(Number(evaluateExpr(block.g, vars, inputs, currentTimeUs, board)) || 0)));
+            const nb = Math.max(0, Math.min(255, Math.round(Number(evaluateExpr(block.b, vars, inputs, currentTimeUs, board)) || 0)));
+            updatePeripherals({ neoPixel: [nr, ng, nb], neoRainbow: false });
+          } else if (block.kind === 'neoShow') {
+            if (block.action === 'clear') {
+              updatePeripherals({ neoPixel: [0, 0, 0], neoRainbow: false });
+            } else if (block.action === 'rainbow') {
+              updatePeripherals({ neoPixel: [236, 72, 153], neoRainbow: true });
+            }
           }
           const desc =
             block.kind === 'neoSet'
@@ -1631,19 +1773,21 @@ export function simulateProgram(
             targetPin: pinKey,
             signalRoute: {
               from: 'MCU',
-              to: 'WS2812B Strip',
+              to: 'NeoPixel WS2812',
               pin: pinKey,
               kind: 'display',
               label: desc.slice(0, 18),
-              color: '#e07a68',
+              color: '#06b6d4',
             },
-            narration: `Shift 800 kHz WS2812B data frame: ${desc} (240 µs).`,
+            narration: `Shift 800 kHz WS2812 data frame: ${desc} (240 µs).`,
+            activeZone: 'neopixel',
           });
           break;
         }
 
         case 'rtcSet': {
           const ts = `${block.hour.padStart(2, '0')}:${block.minute.padStart(2, '0')}:${block.second.padStart(2, '0')}`;
+          updatePeripherals({ rtcTime: ts });
           serialLines.push(`[RTC] Time set → ${ts}`);
           recordStep({
             phase,
@@ -1655,19 +1799,21 @@ export function simulateProgram(
             targetPin: board === 'arduino-uno' ? 'A4' : 'TX',
             signalRoute: {
               from: 'MCU',
-              to: 'DS3231 RTC',
+              to: 'RTC I2C',
               pin: board === 'arduino-uno' ? 'A4' : 'TX',
               kind: 'serial',
               label: `RTC ${ts}`,
               color: '#334867',
             },
-            narration: `Write clock registers on I2C DS3231 RTC → ${ts} (480 µs).`,
+            narration: `Write clock registers on I2C RTC → ${ts} (480 µs).`,
+            activeZone: 'rtc',
           });
           break;
         }
 
         case 'sdWrite': {
           const payload = String(evaluateExpr(block.text, vars, inputs, currentTimeUs, board));
+          updatePeripherals({ sdLastFile: block.file });
           serialLines.push(`[SD:${block.file}] ${payload}`);
           recordStep({
             phase,
@@ -1679,13 +1825,14 @@ export function simulateProgram(
             targetPin: board === 'arduino-uno' ? 'D4' : 'TX',
             signalRoute: {
               from: 'MCU',
-              to: `SD (${block.file})`,
+              to: `microSD (${block.file})`,
               pin: board === 'arduino-uno' ? 'D4' : 'TX',
               kind: 'serial',
               label: `WRITE ${block.file}`,
               color: '#334867',
             },
-            narration: `Write "${payload}" to SPI SD card file "${block.file}" (3.2 ms).`,
+            narration: `Write "${payload}" to microSD file "${block.file}" (3.2 ms).`,
+            activeZone: 'sd',
           });
           break;
         }
@@ -1711,13 +1858,14 @@ export function simulateProgram(
             targetPin: 'TX',
             signalRoute: {
               from: 'MCU',
-              to: 'HC-05 Bluetooth',
+              to: 'Bluetooth HC-05',
               pin: 'TX',
               kind: 'serial',
               label: `BT "${text.slice(0, 14)}"`,
               color: '#008cc9',
             },
-            narration: `Bluetooth UART packet: ${text} (1.2 ms).`,
+            narration: `Bluetooth HC-05 UART packet: ${text} (1.2 ms).`,
+            activeZone: 'bluetooth',
           });
           pins.TX.digital = 0;
           break;
@@ -1744,13 +1892,14 @@ export function simulateProgram(
             targetPin: 'TX',
             signalRoute: {
               from: 'MCU',
-              to: 'ESP-01 WiFi',
+              to: 'WiFi ESP8266-01',
               pin: 'TX',
               kind: 'serial',
               label: summary.slice(0, 18),
               color: '#009b77',
             },
-            narration: `ESP-01 WiFi AT command: ${summary} (4.5 ms).`,
+            narration: `ESP8266-01 WiFi AT command: ${summary} (4.5 ms).`,
+            activeZone: 'wifi',
           });
           pins.TX.digital = 0;
           break;
@@ -1781,6 +1930,7 @@ export function simulateProgram(
               color: '#e8a848',
             },
             narration: `Modulate 38 kHz infrared ${block.protocol} frame (${codeVal}) on ${pinKey} (67.5 ms).`,
+            activeZone: 'ir',
           });
           if (pins[pinKey]) {
             pins[pinKey].digital = 0;
