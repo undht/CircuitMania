@@ -1,4 +1,4 @@
-name: VisualMania checks
+name: CircuitMania checks
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -11,15 +11,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run test:python
-      - run: npm run test:native
-      - run: npm run build:pages
+      - run: npm run build
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -39,6 +34,6 @@ jobs:
       group: github-pages
       cancel-in-progress: false
     steps:
-      - name: Deploy Standard and OIE
+      - name: Deploy CircuitMania
         id: deployment
         uses: actions/deploy-pages@v4

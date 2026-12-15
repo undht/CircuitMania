@@ -1,11 +1,11 @@
 {
-  "name": "VisualMania",
-  "short_name": "VisualMania",
-  "description": "Step-by-step C++ & Python competitive programming algorithm visualizer running 100% in the browser.",
+  "name": "CircuitMania",
+  "short_name": "CircuitMania",
+  "description": "Step-by-step Arduino Uno and ElectroLab code and block visualizer with timing analysis and in-browser compilation.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0F0F0F",
-  "theme_color": "#0F0F0F",
+  "background_color": "#eef1f5",
+  "theme_color": "#eef1f5",
   "icons": [
     {
       "src": "./favicon.svg",

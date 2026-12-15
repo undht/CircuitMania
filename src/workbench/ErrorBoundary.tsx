@@ -57,7 +57,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
         className="min-h-screen flex flex-col items-center justify-center gap-3 bg-canvas text-primary p-6 text-center"
       >
         <h1 className="text-base font-semibold m-0">
-          {this.props.fallbackTitle ?? 'VisualMania encountered an unexpected error'}
+          {this.props.fallbackTitle ?? 'CircuitMania encountered an unexpected error'}
         </h1>
         <p className="font-mono text-xs text-secondary max-w-lg break-words m-0">{msg}</p>
         <div className="flex items-center gap-2">
