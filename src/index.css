@@ -85,9 +85,9 @@ textarea:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Layout containment so high-frequency playback never triggers full-document reflow */
+/* Layout + paint containment so high-frequency playback never triggers full-document reflow or repaints */
 .pane-contain {
-  contain: layout style;
+  contain: layout style paint;
 }
 
 /* Tactile drafting dot-grid for Scratch workspace & hardware workbench mat */
@@ -313,9 +313,8 @@ textarea:focus-visible {
   clip-path: polygon(0% 0%, 100% 0%, 81% 100%, 19% 100%);
 }
 
-/* Active step highlight traces the exact puzzle notch silhouette (only 1 block active at a time) */
+/* Active step highlight raises z-index; golden border is drawn directly on .sb-puzzle-border (zero GPU blur cost) */
 .sb-active-exec {
-  filter: drop-shadow(0 0 2px #facc15) drop-shadow(0 0 5px rgba(234, 179, 8, 0.85));
   z-index: 8;
 }
 

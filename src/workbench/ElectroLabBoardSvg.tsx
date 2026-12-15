@@ -8,22 +8,66 @@ interface ElectroLabBoardSvgProps {
   onToggleButton: (pin: string) => void;
 }
 
-const SEVEN_SEG_MAP: Record<string, string[]> = {
-  '0': ['a', 'b', 'c', 'd', 'e', 'f'],
-  '1': ['b', 'c'],
-  '2': ['a', 'b', 'g', 'e', 'd'],
-  '3': ['a', 'b', 'g', 'c', 'd'],
-  '4': ['f', 'g', 'b', 'c'],
-  '5': ['a', 'f', 'g', 'c', 'd'],
-  '6': ['a', 'f', 'e', 'd', 'c', 'g'],
-  '7': ['a', 'b', 'c'],
-  '8': ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
-  '9': ['a', 'b', 'c', 'd', 'f', 'g'],
-  '-': ['g'],
+const SEVEN_SEG_MAP: Record<string, ReadonlySet<string>> = {
+  '0': new Set(['a', 'b', 'c', 'd', 'e', 'f']),
+  '1': new Set(['b', 'c']),
+  '2': new Set(['a', 'b', 'g', 'e', 'd']),
+  '3': new Set(['a', 'b', 'g', 'c', 'd']),
+  '4': new Set(['f', 'g', 'b', 'c']),
+  '5': new Set(['a', 'f', 'g', 'c', 'd']),
+  '6': new Set(['a', 'f', 'e', 'd', 'c', 'g']),
+  '7': new Set(['a', 'b', 'c']),
+  '8': new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g']),
+  '9': new Set(['a', 'b', 'c', 'd', 'f', 'g']),
+  '-': new Set(['g']),
 };
 
-const SevenSegDigit: React.FC<{ char: string; x: number; y: number }> = ({ char, x, y }) => {
-  const active = new Set(SEVEN_SEG_MAP[char] ?? []);
+const EMPTY_SEG_SET: ReadonlySet<string> = new Set();
+
+const BUS_ROUTES: ReadonlyArray<{ match: (pin: string) => boolean; d: string; color: string }> = [
+  {
+    match: (p) => p.startsWith('L'),
+    d: 'M 254 190 L 348 190 L 348 112 L 386 112',
+    color: '#ec4899',
+  },
+  {
+    match: (p) => p === '7SEG',
+    d: 'M 254 220 L 368 220 L 368 214 L 386 214',
+    color: '#f43f5e',
+  },
+  {
+    match: (p) => p === 'M1' || p === 'M2',
+    d: 'M 254 246 L 352 246 L 352 322 L 386 322',
+    color: '#ec4899',
+  },
+  {
+    match: (p) => p === 'BUZZ' || p === 'D8',
+    d: 'M 254 236 L 566 236 L 566 214 L 606 214',
+    color: '#f59e0b',
+  },
+  {
+    match: (p) => p === 'A0' || p === 'A1',
+    d: 'M 176 286 L 176 322 L 154 322',
+    color: '#a855f7',
+  },
+  {
+    match: (p) => p === 'SW1' || p === 'SW2',
+    d: 'M 122 214 L 96 214 L 96 144',
+    color: '#06b6d4',
+  },
+  {
+    match: (p) => p === 'TX',
+    d: 'M 176 164 L 176 122 L 240 122',
+    color: '#14b8a6',
+  },
+];
+
+const SevenSegDigit: React.FC<{ char: string; x: number; y: number }> = React.memo(function SevenSegDigit({
+  char,
+  x,
+  y,
+}) {
+  const active = SEVEN_SEG_MAP[char] ?? EMPTY_SEG_SET;
   const on = '#f43f5e';
   const off = '#261822';
   return (
@@ -44,7 +88,7 @@ const SevenSegDigit: React.FC<{ char: string; x: number; y: number }> = ({ char,
       <rect x="4" y="24" width="22" height="4.5" rx="2" fill={active.has('g') ? on : off} />
     </g>
   );
-};
+});
 
 export const ElectroLabBoardSvg: React.FC<ElectroLabBoardSvgProps> = React.memo(function ElectroLabBoardSvg({
   step,
@@ -73,45 +117,6 @@ export const ElectroLabBoardSvg: React.FC<ElectroLabBoardSvgProps> = React.memo(
     .reverse()
     .map((b) => (b ? '1' : '0'))
     .join('');
-
-  // Signal trace bus lines from central ElectroLab MCU32 to each functional zone
-  const busRoutes: Array<{ match: (pin: string) => boolean; d: string; color: string }> = [
-    {
-      match: (p) => p.startsWith('L'),
-      d: 'M 254 190 L 348 190 L 348 112 L 386 112',
-      color: '#ec4899',
-    },
-    {
-      match: (p) => p === '7SEG',
-      d: 'M 254 220 L 368 220 L 368 214 L 386 214',
-      color: '#f43f5e',
-    },
-    {
-      match: (p) => p === 'M1' || p === 'M2',
-      d: 'M 254 246 L 352 246 L 352 322 L 386 322',
-      color: '#ec4899',
-    },
-    {
-      match: (p) => p === 'BUZZ' || p === 'D8',
-      d: 'M 254 236 L 566 236 L 566 214 L 606 214',
-      color: '#f59e0b',
-    },
-    {
-      match: (p) => p === 'A0' || p === 'A1',
-      d: 'M 176 286 L 176 322 L 154 322',
-      color: '#a855f7',
-    },
-    {
-      match: (p) => p === 'SW1' || p === 'SW2',
-      d: 'M 122 214 L 96 214 L 96 144',
-      color: '#06b6d4',
-    },
-    {
-      match: (p) => p === 'TX',
-      d: 'M 176 164 L 176 122 L 240 122',
-      color: '#14b8a6',
-    },
-  ];
 
   return (
     <div className="w-full h-full flex flex-col items-center justify-center p-2 select-none">
@@ -192,7 +197,7 @@ export const ElectroLabBoardSvg: React.FC<ElectroLabBoardSvgProps> = React.memo(
         )}
 
         {/* PCB Copper Bus Traces */}
-        {busRoutes.map((br, idx) => {
+        {BUS_ROUTES.map((br, idx) => {
           const active = activePin ? br.match(activePin) : false;
           return (
             <g key={idx}>

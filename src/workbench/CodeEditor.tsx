@@ -89,6 +89,20 @@ export const CodeEditor: React.FC = () => {
   const viewRef = useRef<EditorView | null>(null);
   const syntaxCompRef = useRef<Compartment>(new Compartment());
   const isExternalSyncRef = useRef(false);
+  const debounceTimerRef = useRef<number | null>(null);
+  const pendingDocRef = useRef<string | null>(null);
+
+  const flushPendingCode = () => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (pendingDocRef.current !== null) {
+      const next = pendingDocRef.current;
+      pendingDocRef.current = null;
+      useCircuitStore.getState().updateCode(next);
+    }
+  };
 
   const activeStep = trace.steps[stepIndex] ?? null;
   const activeLine = activeStep?.line ?? null;
@@ -101,6 +115,7 @@ export const CodeEditor: React.FC = () => {
       {
         key: 'Mod-Enter',
         run: () => {
+          flushPendingCode();
           useCircuitStore.getState().runCompileAndTrace();
           return true;
         },
@@ -124,8 +139,18 @@ export const CodeEditor: React.FC = () => {
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !isExternalSyncRef.current) {
-            const nextDoc = update.state.doc.toString();
-            useCircuitStore.getState().updateCode(nextDoc);
+            pendingDocRef.current = update.state.doc.toString();
+            if (debounceTimerRef.current !== null) {
+              window.clearTimeout(debounceTimerRef.current);
+            }
+            debounceTimerRef.current = window.setTimeout(() => {
+              debounceTimerRef.current = null;
+              if (pendingDocRef.current !== null) {
+                const next = pendingDocRef.current;
+                pendingDocRef.current = null;
+                useCircuitStore.getState().updateCode(next);
+              }
+            }, 180);
           }
         }),
         EditorView.domEventHandlers({
@@ -147,6 +172,11 @@ export const CodeEditor: React.FC = () => {
     viewRef.current = view;
 
     return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      pendingDocRef.current = null;
       view.destroy();
       viewRef.current = null;
     };
@@ -200,7 +230,10 @@ export const CodeEditor: React.FC = () => {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={syncCodeToBlocks}
+            onClick={() => {
+              flushPendingCode();
+              syncCodeToBlocks();
+            }}
             className="h-6 px-2 rounded border border-subtle text-[11px] font-medium bg-panel text-primary hover:bg-hover inline-flex items-center gap-1 whitespace-nowrap"
             title="Convert current C++ sketch into Hello Blocks"
           >
@@ -227,7 +260,10 @@ export const CodeEditor: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={runCompileAndTrace}
+            onClick={() => {
+              flushPendingCode();
+              runCompileAndTrace();
+            }}
             className="h-6 px-2 rounded bg-panel border border-subtle text-primary text-[11px] font-medium hover:bg-hover shrink-0"
           >
             Re-check

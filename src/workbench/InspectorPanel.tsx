@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Sliders, Terminal } from 'lucide-react';
 import { TimingAnalyzer } from './TimingAnalyzer';
 import { useCircuitStore } from './useCircuitStore';
@@ -16,6 +16,30 @@ export const InspectorPanel: React.FC = React.memo(function InspectorPanel() {
   const toggleButtonInput = useCircuitStore((s) => s.toggleButtonInput);
 
   const [tab, setTab] = useState<DrawerTab>('timing');
+  const pendingAnalogRef = useRef<{ pin: string; value: number } | null>(null);
+  const analogRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (analogRafRef.current !== null) {
+        window.cancelAnimationFrame(analogRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleAnalogChange = useCallback(
+    (pin: string, value: number) => {
+      pendingAnalogRef.current = { pin, value };
+      if (analogRafRef.current !== null) return;
+      analogRafRef.current = window.requestAnimationFrame(() => {
+        analogRafRef.current = null;
+        const pending = pendingAnalogRef.current;
+        pendingAnalogRef.current = null;
+        if (pending) setAnalogInput(pending.pin, pending.value);
+      });
+    },
+    [setAnalogInput]
+  );
 
   const step = trace.steps[stepIndex] ?? null;
   const serialLines = step?.serialLines ?? [];
@@ -124,7 +148,7 @@ export const InspectorPanel: React.FC = React.memo(function InspectorPanel() {
                       min={0}
                       max={1023}
                       value={val}
-                      onChange={(e) => setAnalogInput(pin, Number(e.target.value))}
+                      onChange={(e) => handleAnalogChange(pin, Number(e.target.value))}
                       className="cm-scrubber w-full h-4"
                     />
                   </div>

@@ -105,7 +105,7 @@ const PuzzleBlock: React.FC<PuzzleBlockProps> = React.memo(function PuzzleBlock(
 
   useEffect(() => {
     if (isActive && rowRef.current) {
-      rowRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      rowRef.current.scrollIntoView({ block: 'nearest', behavior: 'auto' });
     }
   }, [isActive]);
 
@@ -1534,8 +1534,14 @@ const PuzzleBlock: React.FC<PuzzleBlockProps> = React.memo(function PuzzleBlock(
         }`}
       >
         {/* Background clipped border & fill layers (unclipped foreground so selects never clip!) */}
-        <div className="sb-puzzle-border" style={{ backgroundColor: palette.border }} />
-        <div className="sb-puzzle-fill" style={{ backgroundColor: palette.color }} />
+        <div
+          className="sb-puzzle-border"
+          style={{ backgroundColor: isActive ? '#facc15' : palette.border }}
+        />
+        <div
+          className="sb-puzzle-fill"
+          style={{ backgroundColor: palette.color, inset: isActive ? '2px' : '1px' }}
+        />
 
         {/* Unclipped Foreground Row */}
         <div className="relative z-10 flex items-center gap-1.5 px-2.5 py-2 flex-wrap">
@@ -1652,27 +1658,32 @@ const PuzzleBlock: React.FC<PuzzleBlockProps> = React.memo(function PuzzleBlock(
                   Drop blocks inside loop
                 </div>
               ) : (
-                block.body.map((child, idx) => (
-                  <PuzzleBlock
-                    key={child.id}
-                    block={child}
-                    isFloating={isFloating}
-                    activeBlockId={activeBlockId}
-                    activeBadgeText={activeBadgeText}
-                    isDraggingActive={isDraggingActive}
-                    onStartDragExisting={onStartDragExisting}
-                    onDropAfter={onDropAfter}
-                    onDropIntoBranch={onDropIntoBranch}
-                    onUpdate={onUpdate}
-                    onMutate={onMutate}
-                    onDetachToCanvas={onDetachToCanvas}
-                    onAttachToLoop={onAttachToLoop}
-                    onJumpToBlock={onJumpToBlock}
-                    onAddNested={onAddNested}
-                    isFirst={idx === 0}
-                    isLast={idx === block.body.length - 1}
-                  />
-                ))
+                block.body.map((child, idx) => {
+                  const childHasActive = Boolean(
+                    !isFloating && activeBlockId && containsBlockId(child, activeBlockId)
+                  );
+                  return (
+                    <PuzzleBlock
+                      key={child.id}
+                      block={child}
+                      isFloating={isFloating}
+                      activeBlockId={childHasActive ? activeBlockId : null}
+                      activeBadgeText={childHasActive ? activeBadgeText : null}
+                      isDraggingActive={isDraggingActive}
+                      onStartDragExisting={onStartDragExisting}
+                      onDropAfter={onDropAfter}
+                      onDropIntoBranch={onDropIntoBranch}
+                      onUpdate={onUpdate}
+                      onMutate={onMutate}
+                      onDetachToCanvas={onDetachToCanvas}
+                      onAttachToLoop={onAttachToLoop}
+                      onJumpToBlock={onJumpToBlock}
+                      onAddNested={onAddNested}
+                      isFirst={idx === 0}
+                      isLast={idx === block.body.length - 1}
+                    />
+                  );
+                })
               )}
               <button
                 type="button"
@@ -1721,27 +1732,32 @@ const PuzzleBlock: React.FC<PuzzleBlockProps> = React.memo(function PuzzleBlock(
               {block.thenBody.length === 0 ? (
                 <div className="text-[11px] text-muted py-1 px-2">Drop blocks for then</div>
               ) : (
-                block.thenBody.map((child, idx) => (
-                  <PuzzleBlock
-                    key={child.id}
-                    block={child}
-                    isFloating={isFloating}
-                    activeBlockId={activeBlockId}
-                    activeBadgeText={activeBadgeText}
-                    isDraggingActive={isDraggingActive}
-                    onStartDragExisting={onStartDragExisting}
-                    onDropAfter={onDropAfter}
-                    onDropIntoBranch={onDropIntoBranch}
-                    onUpdate={onUpdate}
-                    onMutate={onMutate}
-                    onDetachToCanvas={onDetachToCanvas}
-                    onAttachToLoop={onAttachToLoop}
-                    onJumpToBlock={onJumpToBlock}
-                    onAddNested={onAddNested}
-                    isFirst={idx === 0}
-                    isLast={idx === block.thenBody.length - 1}
-                  />
-                ))
+                block.thenBody.map((child, idx) => {
+                  const childHasActive = Boolean(
+                    !isFloating && activeBlockId && containsBlockId(child, activeBlockId)
+                  );
+                  return (
+                    <PuzzleBlock
+                      key={child.id}
+                      block={child}
+                      isFloating={isFloating}
+                      activeBlockId={childHasActive ? activeBlockId : null}
+                      activeBadgeText={childHasActive ? activeBadgeText : null}
+                      isDraggingActive={isDraggingActive}
+                      onStartDragExisting={onStartDragExisting}
+                      onDropAfter={onDropAfter}
+                      onDropIntoBranch={onDropIntoBranch}
+                      onUpdate={onUpdate}
+                      onMutate={onMutate}
+                      onDetachToCanvas={onDetachToCanvas}
+                      onAttachToLoop={onAttachToLoop}
+                      onJumpToBlock={onJumpToBlock}
+                      onAddNested={onAddNested}
+                      isFirst={idx === 0}
+                      isLast={idx === block.thenBody.length - 1}
+                    />
+                  );
+                })
               )}
               <button
                 type="button"
@@ -1788,27 +1804,32 @@ const PuzzleBlock: React.FC<PuzzleBlockProps> = React.memo(function PuzzleBlock(
               {block.elseBody.length === 0 ? (
                 <div className="text-[11px] text-muted py-1 px-2">Drop blocks for else</div>
               ) : (
-                block.elseBody.map((child, idx) => (
-                  <PuzzleBlock
-                    key={child.id}
-                    block={child}
-                    isFloating={isFloating}
-                    activeBlockId={activeBlockId}
-                    activeBadgeText={activeBadgeText}
-                    isDraggingActive={isDraggingActive}
-                    onStartDragExisting={onStartDragExisting}
-                    onDropAfter={onDropAfter}
-                    onDropIntoBranch={onDropIntoBranch}
-                    onUpdate={onUpdate}
-                    onMutate={onMutate}
-                    onDetachToCanvas={onDetachToCanvas}
-                    onAttachToLoop={onAttachToLoop}
-                    onJumpToBlock={onJumpToBlock}
-                    onAddNested={onAddNested}
-                    isFirst={idx === 0}
-                    isLast={idx === block.elseBody.length - 1}
-                  />
-                ))
+                block.elseBody.map((child, idx) => {
+                  const childHasActive = Boolean(
+                    !isFloating && activeBlockId && containsBlockId(child, activeBlockId)
+                  );
+                  return (
+                    <PuzzleBlock
+                      key={child.id}
+                      block={child}
+                      isFloating={isFloating}
+                      activeBlockId={childHasActive ? activeBlockId : null}
+                      activeBadgeText={childHasActive ? activeBadgeText : null}
+                      isDraggingActive={isDraggingActive}
+                      onStartDragExisting={onStartDragExisting}
+                      onDropAfter={onDropAfter}
+                      onDropIntoBranch={onDropIntoBranch}
+                      onUpdate={onUpdate}
+                      onMutate={onMutate}
+                      onDetachToCanvas={onDetachToCanvas}
+                      onAttachToLoop={onAttachToLoop}
+                      onJumpToBlock={onJumpToBlock}
+                      onAddNested={onAddNested}
+                      isFirst={idx === 0}
+                      isLast={idx === block.elseBody.length - 1}
+                    />
+                  );
+                })
               )}
               <button
                 type="button"
@@ -2524,25 +2545,28 @@ export const BlockEditor: React.FC = React.memo(function BlockEditor() {
                 </div>
               </div>
               <div className="flex flex-col -mt-[5px]">
-                {program.globals.map((block, idx) => (
-                  <PuzzleBlock
-                    key={block.id}
-                    block={block}
-                    activeBlockId={activeBlockId}
-                    activeBadgeText={activeBadgeText}
-                    isDraggingActive={isDraggingActive}
-                    onStartDragExisting={handleStartDragExisting}
-                    onDropAfter={handleDropAfterBlock}
-                    onDropIntoBranch={handleDropIntoBranch}
-                    onUpdate={handleUpdateBlock}
-                    onMutate={handleMutateBlock}
-                    onDetachToCanvas={handleDetachToCanvas}
-                    onJumpToBlock={handleJumpToBlock}
-                    onAddNested={handleAddNested}
-                    isFirst={idx === 0}
-                    isLast={idx === program.globals.length - 1}
-                  />
-                ))}
+                {program.globals.map((block, idx) => {
+                  const hasActive = Boolean(activeBlockId && containsBlockId(block, activeBlockId));
+                  return (
+                    <PuzzleBlock
+                      key={block.id}
+                      block={block}
+                      activeBlockId={hasActive ? activeBlockId : null}
+                      activeBadgeText={hasActive ? activeBadgeText : null}
+                      isDraggingActive={isDraggingActive}
+                      onStartDragExisting={handleStartDragExisting}
+                      onDropAfter={handleDropAfterBlock}
+                      onDropIntoBranch={handleDropIntoBranch}
+                      onUpdate={handleUpdateBlock}
+                      onMutate={handleMutateBlock}
+                      onDetachToCanvas={handleDetachToCanvas}
+                      onJumpToBlock={handleJumpToBlock}
+                      onAddNested={handleAddNested}
+                      isFirst={idx === 0}
+                      isLast={idx === program.globals.length - 1}
+                    />
+                  );
+                })}
               </div>
             </section>
           )}
@@ -2588,25 +2612,28 @@ export const BlockEditor: React.FC = React.memo(function BlockEditor() {
                   Drop blocks here for <span className="font-code font-semibold text-primary">setup()</span>, or drop anywhere on the open grid freely.
                 </div>
               ) : (
-                program.setup.map((block, idx) => (
-                  <PuzzleBlock
-                    key={block.id}
-                    block={block}
-                    activeBlockId={activeBlockId}
-                    activeBadgeText={activeBadgeText}
-                    isDraggingActive={isDraggingActive}
-                    onStartDragExisting={handleStartDragExisting}
-                    onDropAfter={handleDropAfterBlock}
-                    onDropIntoBranch={handleDropIntoBranch}
-                    onUpdate={handleUpdateBlock}
-                    onMutate={handleMutateBlock}
-                    onDetachToCanvas={handleDetachToCanvas}
-                    onJumpToBlock={handleJumpToBlock}
-                    onAddNested={handleAddNested}
-                    isFirst={idx === 0}
-                    isLast={idx === program.setup.length - 1}
-                  />
-                ))
+                program.setup.map((block, idx) => {
+                  const hasActive = Boolean(activeBlockId && containsBlockId(block, activeBlockId));
+                  return (
+                    <PuzzleBlock
+                      key={block.id}
+                      block={block}
+                      activeBlockId={hasActive ? activeBlockId : null}
+                      activeBadgeText={hasActive ? activeBadgeText : null}
+                      isDraggingActive={isDraggingActive}
+                      onStartDragExisting={handleStartDragExisting}
+                      onDropAfter={handleDropAfterBlock}
+                      onDropIntoBranch={handleDropIntoBranch}
+                      onUpdate={handleUpdateBlock}
+                      onMutate={handleMutateBlock}
+                      onDetachToCanvas={handleDetachToCanvas}
+                      onJumpToBlock={handleJumpToBlock}
+                      onAddNested={handleAddNested}
+                      isFirst={idx === 0}
+                      isLast={idx === program.setup.length - 1}
+                    />
+                  );
+                })
               )}
             </div>
           </section>
@@ -2652,25 +2679,28 @@ export const BlockEditor: React.FC = React.memo(function BlockEditor() {
                   Snap blocks here for <span className="font-code font-semibold text-primary">loop()</span>, or pick <span className="font-semibold text-primary">Select a template</span> above.
                 </div>
               ) : (
-                program.loop.map((block, idx) => (
-                  <PuzzleBlock
-                    key={block.id}
-                    block={block}
-                    activeBlockId={activeBlockId}
-                    activeBadgeText={activeBadgeText}
-                    isDraggingActive={isDraggingActive}
-                    onStartDragExisting={handleStartDragExisting}
-                    onDropAfter={handleDropAfterBlock}
-                    onDropIntoBranch={handleDropIntoBranch}
-                    onUpdate={handleUpdateBlock}
-                    onMutate={handleMutateBlock}
-                    onDetachToCanvas={handleDetachToCanvas}
-                    onJumpToBlock={handleJumpToBlock}
-                    onAddNested={handleAddNested}
-                    isFirst={idx === 0}
-                    isLast={idx === program.loop.length - 1}
-                  />
-                ))
+                program.loop.map((block, idx) => {
+                  const hasActive = Boolean(activeBlockId && containsBlockId(block, activeBlockId));
+                  return (
+                    <PuzzleBlock
+                      key={block.id}
+                      block={block}
+                      activeBlockId={hasActive ? activeBlockId : null}
+                      activeBadgeText={hasActive ? activeBadgeText : null}
+                      isDraggingActive={isDraggingActive}
+                      onStartDragExisting={handleStartDragExisting}
+                      onDropAfter={handleDropAfterBlock}
+                      onDropIntoBranch={handleDropIntoBranch}
+                      onUpdate={handleUpdateBlock}
+                      onMutate={handleMutateBlock}
+                      onDetachToCanvas={handleDetachToCanvas}
+                      onJumpToBlock={handleJumpToBlock}
+                      onAddNested={handleAddNested}
+                      isFirst={idx === 0}
+                      isLast={idx === program.loop.length - 1}
+                    />
+                  );
+                })
               )}
             </div>
           </section>

@@ -9,8 +9,13 @@ export default defineConfig({
     allowedHosts: true,
   },
   plugins: [react()],
+  esbuild: {
+    legalComments: 'none',
+  },
   build: {
     target: 'es2022',
+    sourcemap: false,
+    cssCodeSplit: true,
     rollupOptions: {
       output: {
         manualChunks(id) {

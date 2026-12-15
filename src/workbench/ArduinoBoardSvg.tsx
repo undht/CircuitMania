@@ -32,6 +32,57 @@ const ANALOG_HEADER_PINS = [
   { key: 'A5', x: 432 },
 ];
 
+const WIRE_DEFS = [
+  {
+    pin: 'D13',
+    color: '#ef4444',
+    d: 'M 204 128 L 204 72 L 548 72 L 548 92',
+    mcuTrace: 'M 268 242 L 204 242 L 204 140',
+  },
+  {
+    pin: 'D12',
+    color: '#f59e0b',
+    d: 'M 224 128 L 224 80 L 604 80 L 604 92',
+    mcuTrace: 'M 280 242 L 224 242 L 224 140',
+  },
+  {
+    pin: 'D11',
+    color: '#10b981',
+    d: 'M 244 128 L 244 88 L 660 88 L 660 92',
+    mcuTrace: 'M 294 242 L 244 242 L 244 140',
+  },
+  {
+    pin: 'D9',
+    color: '#38bdf8',
+    d: 'M 284 128 L 284 96 L 716 96 L 716 102',
+    mcuTrace: 'M 318 242 L 284 242 L 284 140',
+  },
+  {
+    pin: 'D8',
+    color: '#fbbf24',
+    d: 'M 304 128 L 304 114 L 548 114 L 548 192',
+    mcuTrace: 'M 332 242 L 304 242 L 304 140',
+  },
+  {
+    pin: 'D6',
+    color: '#a855f7',
+    d: 'M 352 128 L 352 106 L 660 106 L 660 192',
+    mcuTrace: 'M 358 242 L 352 242 L 352 140',
+  },
+  {
+    pin: 'D2',
+    color: '#06b6d4',
+    d: 'M 432 128 L 432 150 L 548 150 L 548 294',
+    mcuTrace: 'M 412 242 L 432 242 L 432 140',
+  },
+  {
+    pin: 'A0',
+    color: '#c084fc',
+    d: 'M 332 346 L 332 372 L 660 372 L 660 330',
+    mcuTrace: 'M 340 278 L 332 278 L 332 332',
+  },
+] as const;
+
 export const ArduinoBoardSvg: React.FC<ArduinoBoardSvgProps> = React.memo(function ArduinoBoardSvg({
   step,
   inputs,
@@ -55,57 +106,6 @@ export const ArduinoBoardSvg: React.FC<ArduinoBoardSvgProps> = React.memo(functi
   const a0Angle = -135 + (a0Val / 1023) * 270;
   const btnPressed = Boolean(inputs.buttons.D2);
   const txActive = activePin === 'TX';
-
-  const wireDefs = [
-    {
-      pin: 'D13',
-      color: '#ef4444',
-      d: 'M 204 128 L 204 72 L 548 72 L 548 92',
-      mcuTrace: 'M 268 242 L 204 242 L 204 140',
-    },
-    {
-      pin: 'D12',
-      color: '#f59e0b',
-      d: 'M 224 128 L 224 80 L 604 80 L 604 92',
-      mcuTrace: 'M 280 242 L 224 242 L 224 140',
-    },
-    {
-      pin: 'D11',
-      color: '#10b981',
-      d: 'M 244 128 L 244 88 L 660 88 L 660 92',
-      mcuTrace: 'M 294 242 L 244 242 L 244 140',
-    },
-    {
-      pin: 'D9',
-      color: '#38bdf8',
-      d: 'M 284 128 L 284 96 L 716 96 L 716 102',
-      mcuTrace: 'M 318 242 L 284 242 L 284 140',
-    },
-    {
-      pin: 'D8',
-      color: '#fbbf24',
-      d: 'M 304 128 L 304 114 L 548 114 L 548 192',
-      mcuTrace: 'M 332 242 L 304 242 L 304 140',
-    },
-    {
-      pin: 'D6',
-      color: '#a855f7',
-      d: 'M 352 128 L 352 106 L 660 106 L 660 192',
-      mcuTrace: 'M 358 242 L 352 242 L 352 140',
-    },
-    {
-      pin: 'D2',
-      color: '#06b6d4',
-      d: 'M 432 128 L 432 150 L 548 150 L 548 294',
-      mcuTrace: 'M 412 242 L 432 242 L 432 140',
-    },
-    {
-      pin: 'A0',
-      color: '#c084fc',
-      d: 'M 332 346 L 332 372 L 660 372 L 660 330',
-      mcuTrace: 'M 340 278 L 332 278 L 332 332',
-    },
-  ];
 
   return (
     <div className="w-full h-full flex flex-col items-center justify-center p-2 select-none">
@@ -190,7 +190,7 @@ export const ArduinoBoardSvg: React.FC<ArduinoBoardSvgProps> = React.memo(functi
           </g>
 
           {/* Internal PCB copper traces from ATmega328P to active pin */}
-          {wireDefs.map((w) => {
+          {WIRE_DEFS.map((w) => {
             const isCurrent = activePin === w.pin;
             return (
               <path
@@ -309,7 +309,7 @@ export const ArduinoBoardSvg: React.FC<ArduinoBoardSvgProps> = React.memo(functi
         </g>
 
         {/* JUMPER WIRES FROM ARDUINO TO BREADBOARD PERIPHERALS */}
-        {wireDefs.map((w) => {
+        {WIRE_DEFS.map((w) => {
           const isCurrent = activePin === w.pin;
           const pinSt = pins[w.pin];
           const isEnergized =

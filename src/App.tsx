@@ -12,18 +12,20 @@ import { getPresetsForBoard } from './hardware/presets';
 import { formatDurationUs, type EditorViewMode } from './hardware/types';
 import { ArduinoBoardSvg } from './workbench/ArduinoBoardSvg';
 import { BlockEditor } from './workbench/BlockEditor';
-import { ElectroLabBoardSvg } from './workbench/ElectroLabBoardSvg';
 import { InspectorPanel } from './workbench/InspectorPanel';
 import { TimelineBar } from './workbench/TimelineBar';
 import { TopBar } from './workbench/TopBar';
 import { useCircuitStore } from './workbench/useCircuitStore';
 
-// Lazy-load CodeMirror 6 (~350 KB) and Compile/Flash modal so Blocks mode uses minimal RAM
+// Lazy-load CodeMirror 6 (~350 KB), Compile/Flash modal, and ElectroLab SVG so initial startup stays ultra-lean on Chromebooks
 const CodeEditor = lazy(() =>
   import('./workbench/CodeEditor').then((m) => ({ default: m.CodeEditor }))
 );
 const CompileFlashModal = lazy(() =>
   import('./workbench/CompileFlashModal').then((m) => ({ default: m.CompileFlashModal }))
+);
+const ElectroLabBoardSvg = lazy(() =>
+  import('./workbench/ElectroLabBoardSvg').then((m) => ({ default: m.ElectroLabBoardSvg }))
 );
 
 type MobilePane = 'editor' | 'board' | 'inspector';
@@ -52,6 +54,17 @@ const PlaybackEngine: React.FC = React.memo(function PlaybackEngine() {
     }, delayMs);
     return () => window.clearTimeout(id);
   }, [isPlaying, stepIndex, playSpeed, activeDurationUs]);
+
+  // Auto-pause step playback when Chromebook tab is backgrounded (0% idle CPU)
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden && useCircuitStore.getState().isPlaying) {
+        useCircuitStore.getState().setPlaying(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -154,12 +167,18 @@ const HardwareStage: React.FC<{ mobilePane: MobilePane }> = React.memo(function 
             onToggleButton={toggleButtonInput}
           />
         ) : (
-          <ElectroLabBoardSvg
-            step={activeStep}
-            inputs={inputs}
-            flashPulseAt={flashPulseAt}
-            onToggleButton={toggleButtonInput}
-          />
+          <Suspense
+            fallback={
+              <div className="text-xs text-muted">Loading ElectroLab board…</div>
+            }
+          >
+            <ElectroLabBoardSvg
+              step={activeStep}
+              inputs={inputs}
+              flashPulseAt={flashPulseAt}
+              onToggleButton={toggleButtonInput}
+            />
+          </Suspense>
         )}
       </div>
     </>

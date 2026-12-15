@@ -17,7 +17,7 @@ import type {
 
 export type ThemeMode = 'dark' | 'light';
 
-const MAX_UNDO_HISTORY = 24;
+const MAX_UNDO_HISTORY = 16;
 
 interface WorkspaceSnapshot {
   program: BlockProgram;
@@ -547,7 +547,19 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
     set({ compileResult: compiled, compileModalOpen: true });
   },
 
-  closeCompileModal: () => set({ compileModalOpen: false }),
+  closeCompileModal: () =>
+    set((s) => ({
+      compileModalOpen: false,
+      compileResult:
+        s.compileResult.hexLines.length > 0 || s.compileResult.assemblyPreview.length > 0
+          ? {
+              ...s.compileResult,
+              hexLines: [],
+              hexText: '',
+              assemblyPreview: [],
+            }
+          : s.compileResult,
+    })),
 
   triggerVirtualFlash: () => {
     const st = get();
