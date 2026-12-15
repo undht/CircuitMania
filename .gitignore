@@ -1,0 +1,15 @@
+node_modules
+dist
+public/pyodide
+__pycache__
+*.pyc
+repo_para_notebooklm.txt
+puente_agentes.py
+autopuente.py
+
+combined*.txt
+.qa-visual/
+.pages-build-*/
+.aistudio/
+.dev.pid
+public/assets/

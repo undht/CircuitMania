@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>VisualMania Python Sandbox</title>
+</head>
+<body>
+<script>
+(() => {
+  'use strict';
+
+  const SANDBOX_BASE = 'https://vm-sandbox.invalid/pyodide/';
+  const assetMap = new Map();
+  const loadedPackages = new Set();
+  const consumedWheels = new Set();
+  let port = null;
+  let pyodideInstance = null;
+  let pyodideBootPromise = null;
+  let allowInternalFetch = false;
+
+  const guessMime = (name) => {
+    if (name.endsWith('.wasm')) return 'application/wasm';
+    if (name.endsWith('.js') || name.endsWith('.mjs')) return 'text/javascript; charset=utf-8';
+    if (name.endsWith('.json')) return 'application/json; charset=utf-8';
+    if (name.endsWith('.zip') || name.endsWith('.whl')) return 'application/octet-stream';
+    return 'application/octet-stream';
+  };
+
+  // Serve Pyodide's internal fetches strictly from parent-transferred ArrayBuffers.
+  const lockedFetch = async (input) => {
+    if (!allowInternalFetch) {
+      throw new TypeError('Network access is disabled inside VisualMania Python sandbox');
+    }
+    // Pyodide passes URL objects for WASM and the standard library, and may
+    // pass strings or Requests for wheels. Only resolve the virtual asset root.
+    const rawUrl = input instanceof URL ? input.href : typeof input === 'string' ? input : input?.url;
+    if (!rawUrl) throw new TypeError('Missing sandbox asset URL');
+    const url = new URL(rawUrl, SANDBOX_BASE);
+    url.search = '';
+    url.hash = '';
+    if (!url.href.startsWith(SANDBOX_BASE)) throw new TypeError('Blocked sandbox asset origin');
+    const fileName = url.href.slice(SANDBOX_BASE.length);
+    const entry = assetMap.get(fileName);
+    if (!entry) {
+      throw new TypeError('Blocked sandbox fetch: ' + fileName);
+    }
+    if (fileName.endsWith('.whl')) {
+      consumedWheels.add(fileName);
+    }
+    const copy = new Uint8Array(entry.bytes.byteLength);
+    copy.set(entry.bytes);
+    return new Response(copy, {
+      status: 200,
+      headers: { 'Content-Type': entry.mime },
+    });
+  };
+
+  try {
+    Object.defineProperty(window, 'fetch', {
+      value: lockedFetch,
+      writable: false,
+      configurable: false,
+    });
+  } catch {
+    window.fetch = lockedFetch;
+  }
+
+  // Lock network, storage, and worker APIs before executing any Python code.
+  const blockedGlobals = [
+    'XMLHttpRequest',
+    'WebSocket',
+    'EventSource',
+    'BroadcastChannel',
+    'Worker',
+    'SharedWorker',
+    'indexedDB',
+    'caches',
+    'showOpenFilePicker',
+    'showSaveFilePicker',
+    'open',
+  ];
+  for (const name of blockedGlobals) {
+    try {
+      Object.defineProperty(window, name, {
+        value: undefined,
+        writable: false,
+        configurable: false,
+      });
+    } catch {
+      // ignore non-configurable host properties
+    }
+  }
+
+  const postToParent = (msg, transfer = []) => {
+    if (!port) return;
+    port.postMessage(msg, transfer);
+  };
+
+  const coreFiles = new Set(['pyodide.asm.js', 'pyodide.js', 'pyodide.asm.wasm', 'pyodide-lock.json', 'python_stdlib.zip']);
+  const storeAssets = (assets) => {
+    if (!Array.isArray(assets) || !assets.length || !assets.every(item =>
+      typeof item?.name === 'string' &&
+      (coreFiles.has(item.name) || /^[a-zA-Z0-9_.+-]+\.whl$/.test(item.name)) &&
+      item.buffer instanceof ArrayBuffer && item.buffer.byteLength > 0 &&
+      item.buffer.byteLength <= 25 * 1024 * 1024)) return false;
+    for (const item of assets) {
+      assetMap.set(item.name, {
+        bytes: new Uint8Array(item.buffer),
+        mime: guessMime(item.name),
+      });
+    }
+    return true;
+  };
+
+  const evalAssetScript = (name) => {
+    const entry = assetMap.get(name);
+    if (!entry) throw new Error('Missing sandbox asset: ' + name);
+    const code = new TextDecoder().decode(entry.bytes);
+    (0, eval)(code);
+  };
+
+  const ensurePyodide = async (tracerSource) => {
+    if (pyodideInstance) return pyodideInstance;
+    if (pyodideBootPromise) return pyodideBootPromise;
+
+    postToParent({ type: 'PYODIDE_STATUS', status: 'loading' });
+
+    pyodideBootPromise = (async () => {
+      allowInternalFetch = true;
+      try {
+        // Pre-register _createPyodideModule and loadPyodide from parent-transferred buffers
+        evalAssetScript('pyodide.asm.js');
+        evalAssetScript('pyodide.js');
+        if (typeof globalThis.loadPyodide !== 'function') {
+          throw new Error('loadPyodide failed to initialize in sandbox');
+        }
+        const instance = await globalThis.loadPyodide({
+          indexURL: SANDBOX_BASE,
+          lockFileURL: SANDBOX_BASE + 'pyodide-lock.json',
+          stdLibURL: SANDBOX_BASE + 'python_stdlib.zip',
+        });
+        await instance.runPythonAsync(tracerSource);
+        pyodideInstance = instance;
+        // Release raw core WASM/stdlib/script buffers once Pyodide is initialized
+        for (const coreName of ['pyodide.asm.js', 'pyodide.js', 'pyodide.asm.wasm', 'python_stdlib.zip']) {
+          assetMap.delete(coreName);
+        }
+        postToParent({ type: 'PYODIDE_STATUS', status: 'ready' });
+        return instance;
+      } finally {
+        allowInternalFetch = false;
+      }
+    })();
+
+    try {
+      return await pyodideBootPromise;
+    } catch (err) {
+      pyodideBootPromise = null;
+      throw err;
+    }
+  };
+
+  const ensurePackages = async (pyodide, packagesToLoad) => {
+    const missing = (packagesToLoad || []).filter((p) => !loadedPackages.has(p));
+    if (missing.length === 0) return;
+    postToParent({ type: 'PYODIDE_STATUS', status: 'loading_ds' });
+    allowInternalFetch = true;
+    try {
+      await pyodide.loadPackage(missing);
+      for (const whl of consumedWheels) {
+        assetMap.delete(whl);
+      }
+      consumedWheels.clear();
+    } finally {
+      allowInternalFetch = false;
+    }
+    for (const p of missing) {
+      if (p === 'numpy' || p === 'pandas') {
+        await pyodide.runPythonAsync('import ' + p);
+      }
+      loadedPackages.add(p);
+    }
+    postToParent({ type: 'PYODIDE_STATUS', status: 'ready' });
+  };
+
+  const handlePortMessage = async (event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+
+    if (data.type === 'LOAD_ASSETS') {
+      if (!Number.isSafeInteger(data.id)) return;
+      postToParent({ type: storeAssets(data.assets) ? 'ASSETS_ACK' : 'ASSETS_ERROR', id: data.id });
+      return;
+    }
+
+    if (data.type === 'RUN_TRACE') {
+      const {
+        requestId,
+        sourceCode,
+        stdin,
+        maxSteps,
+        memoryMiB,
+        directivesJson,
+        tracerSource,
+        packagesToLoad,
+      } = data;
+
+      if (!Number.isSafeInteger(requestId)) return;
+      if (typeof sourceCode !== 'string' || typeof stdin !== 'string' ||
+          typeof directivesJson !== 'string' || typeof tracerSource !== 'string' ||
+          !Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 100000 ||
+          !Number.isInteger(memoryMiB) || memoryMiB < 1 || memoryMiB > 256 ||
+          !Array.isArray(packagesToLoad) || packagesToLoad.length > 2 ||
+          !packagesToLoad.every(p => p === 'numpy' || p === 'pandas')) {
+        postToParent({ type: 'TRACE_ERROR', requestId, message: 'Invalid Python trace request' });
+        return;
+      }
+      try {
+        const pyodide = await ensurePyodide(tracerSource);
+        if (Array.isArray(packagesToLoad) && packagesToLoad.length > 0) {
+          await ensurePackages(pyodide, packagesToLoad);
+        }
+
+        pyodide.globals.set('_vm_arg_source', sourceCode);
+        pyodide.globals.set('_vm_arg_stdin', stdin);
+        pyodide.globals.set('_vm_arg_max_steps', maxSteps);
+        pyodide.globals.set('_vm_memory', memoryMiB);
+        pyodide.globals.set('_vm_arg_directives', directivesJson);
+
+        let jsonStr;
+        try {
+          jsonStr = await pyodide.runPythonAsync(
+            '_visualmania_run_trace(_vm_arg_source, _vm_arg_stdin, int(_vm_arg_max_steps), _vm_arg_directives, int(_vm_memory))'
+          );
+        } finally {
+          for (const k of [
+            '_vm_arg_source',
+            '_vm_arg_stdin',
+            '_vm_arg_max_steps',
+            '_vm_memory',
+            '_vm_arg_directives',
+          ]) {
+            try {
+              pyodide.globals.delete(k);
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        const encoded = new TextEncoder().encode(String(jsonStr));
+        const payloadBuffer = encoded.buffer;
+        postToParent(
+          { type: 'TRACE_RESULT', requestId, payloadBuffer },
+          [payloadBuffer]
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        postToParent({ type: 'PYODIDE_STATUS', status: 'error', message });
+        postToParent({ type: 'TRACE_ERROR', requestId, message });
+      }
+    }
+  };
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || window.parent === window) return;
+    // The child has an opaque security origin. Its document URL still identifies the host.
+    if (event.origin !== new URL(location.href).origin || event.origin === 'null') return;
+    if (event.ports?.length !== 1) return;
+    if (port !== null) return;
+    if (!event.data || event.data.type !== 'VM_SANDBOX_INIT') return;
+    const transferred = event.ports && event.ports[0];
+    if (!transferred) return;
+    port = transferred;
+    port.onmessage = handlePortMessage;
+    port.start();
+    postToParent({ type: 'SANDBOX_READY', origin: String(window.origin) });
+  });
+
+  try {
+    window.parent.postMessage({ type: 'VM_SANDBOX_BOOT' }, '*');
+  } catch {
+    // ignore
+  }
+})();
+</script>
+</body>
+</html>

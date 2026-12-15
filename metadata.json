@@ -1,0 +1,4 @@
+{
+  "name": "CircuitMania",
+  "description": "Interactive Arduino and ElectroLab code & Scratch-style block visualizer with step-by-step signal paths, command timing waveforms, and in-browser compilation & USB flashing."
+}

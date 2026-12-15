@@ -1,0 +1,409 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Daylight-first Engineering Workbench palette (Anti-AI clean flat lab surfaces) */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #eef1f5;
+  --bg-stage: #f7f8fa;
+  --bg-panel: #ffffff;
+  --bg-elevated: #f3f5f8;
+  --bg-control: #e4e8ef;
+  --bg-hover: #ebeff5;
+  --border-subtle: #d8dee8;
+  --border-active: #9aa7b8;
+  --text-primary: #171c26;
+  --text-secondary: #4a5568;
+  --text-muted: #697586;
+  --accent-primary: #2563eb;
+  --accent-run: #15803d;
+  --accent-danger: #c81e3a;
+  --accent-success: #15803d;
+  --accent-warn: #b45309;
+  --dot-grid: #d4dce7;
+}
+
+/* Calm Charcoal Dark Theme (VisualMania style — zero neon glow) */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #14161a;
+  --bg-stage: #1a1d23;
+  --bg-panel: #1f232a;
+  --bg-elevated: #252a33;
+  --bg-control: #313844;
+  --bg-hover: #2b313c;
+  --border-subtle: #303642;
+  --border-active: #4c566a;
+  --text-primary: #eceff4;
+  --text-secondary: #a8b2c1;
+  --text-muted: #7c8799;
+  --accent-primary: #3b82f6;
+  --accent-run: #22a055;
+  --accent-danger: #e5485d;
+  --accent-success: #22a055;
+  --accent-warn: #d9822b;
+  --dot-grid: #2a303b;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.font-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'calt' 0;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Layout containment so high-frequency playback never triggers full-document reflow */
+.pane-contain {
+  contain: layout style;
+}
+
+/* Tactile drafting dot-grid for Scratch workspace & hardware workbench mat */
+.workbench-dot-grid {
+  background-color: var(--bg-stage);
+  background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Precision timeline scrubber */
+.cm-scrubber {
+  appearance: none;
+  background: transparent;
+  margin: 0;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.cm-scrubber::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-active);
+}
+.cm-scrubber::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-active);
+}
+.cm-scrubber::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--bg-panel);
+  border-radius: 50%;
+  background: var(--accent-primary);
+  cursor: pointer;
+}
+.cm-scrubber::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--bg-panel);
+  border-radius: 50%;
+  background: var(--accent-primary);
+  cursor: pointer;
+}
+
+/* Clean minimal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-active);
+}
+
+/* CodeMirror 6 integration */
+.cm-circuit-host .cm-editor {
+  height: 100%;
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  line-height: 22px;
+  font-variant-ligatures: none;
+}
+
+.cm-circuit-host .cm-scroller {
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.cm-circuit-host .cm-gutters {
+  background-color: var(--bg-elevated);
+  color: var(--text-muted);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.cm-circuit-host .cm-activeLineGutter {
+  background-color: var(--bg-control);
+  color: var(--text-primary);
+}
+
+.cm-circuit-host .cm-activeLine {
+  background-color: rgba(37, 99, 235, 0.06);
+}
+
+.cm-circuit-host .cm-trace-active-line {
+  background-color: rgba(250, 204, 21, 0.24) !important;
+  box-shadow: inset 3px 0 0 #d97706;
+}
+
+.cm-circuit-host .cm-trace-error-line {
+  background-color: rgba(200, 30, 58, 0.14) !important;
+  box-shadow: inset 3px 0 0 var(--accent-danger);
+}
+
+.cm-circuit-host .cm-cursor {
+  border-left-color: var(--accent-primary);
+}
+
+/* Authentic HelloBlocks / Blockly interlocking puzzle geometry:
+   Real concave trapezoid cutout on the top edge + matching protruding trapezoid tongue on the bottom edge.
+   Rendered on background shell layers so foreground selects/inputs are NEVER clipped. */
+.sb-hat-wrap {
+  position: relative;
+  padding-bottom: 5px;
+}
+
+.sb-hat-border {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  clip-path: polygon(
+    0px 8px,
+    8px 0px,
+    calc(100% - 8px) 0px,
+    100% 8px,
+    100% calc(100% - 9px),
+    calc(100% - 4px) calc(100% - 5px),
+    40px calc(100% - 5px),
+    35px 100%,
+    19px 100%,
+    14px calc(100% - 5px),
+    4px calc(100% - 5px),
+    0px calc(100% - 9px)
+  );
+}
+
+.sb-hat-fill {
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  z-index: 0;
+  clip-path: polygon(
+    0px 7px,
+    7px 0px,
+    calc(100% - 7px) 0px,
+    100% 7px,
+    100% calc(100% - 8px),
+    calc(100% - 3px) calc(100% - 5px),
+    39px calc(100% - 5px),
+    34px 100%,
+    18px 100%,
+    13px calc(100% - 5px),
+    3px calc(100% - 5px),
+    0px calc(100% - 8px)
+  );
+}
+
+.sb-puzzle-wrap {
+  position: relative;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.sb-puzzle-border {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  clip-path: polygon(
+    0px 4px,
+    4px 0px,
+    14px 0px,
+    19px 5px,
+    35px 5px,
+    40px 0px,
+    calc(100% - 4px) 0px,
+    100% 4px,
+    100% calc(100% - 9px),
+    calc(100% - 4px) calc(100% - 5px),
+    40px calc(100% - 5px),
+    35px 100%,
+    19px 100%,
+    14px calc(100% - 5px),
+    4px calc(100% - 5px),
+    0px calc(100% - 9px)
+  );
+}
+
+.sb-puzzle-fill {
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  z-index: 0;
+  clip-path: polygon(
+    0px 3px,
+    3px 0px,
+    13px 0px,
+    18px 5px,
+    34px 5px,
+    39px 0px,
+    calc(100% - 3px) 0px,
+    100% 3px,
+    100% calc(100% - 8px),
+    calc(100% - 3px) calc(100% - 5px),
+    39px calc(100% - 5px),
+    34px 100%,
+    18px 100%,
+    13px calc(100% - 5px),
+    3px calc(100% - 5px),
+    0px calc(100% - 8px)
+  );
+}
+
+/* Inner mouth top tongue inside C-blocks so first nested child locks right in */
+.sb-mouth-tab {
+  position: absolute;
+  top: -1px;
+  left: 14px;
+  width: 26px;
+  height: 5px;
+  pointer-events: none;
+  z-index: 2;
+  clip-path: polygon(0% 0%, 100% 0%, 81% 100%, 19% 100%);
+}
+
+/* Active step highlight traces the exact puzzle notch silhouette (only 1 block active at a time) */
+.sb-active-exec {
+  filter: drop-shadow(0 0 2px #facc15) drop-shadow(0 0 5px rgba(234, 179, 8, 0.85));
+  z-index: 8;
+}
+
+/* Tactile Blockly / Scratch white reporter & dropdown slots */
+.sb-slot-pill {
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background-color: #ffffff;
+  color: #171c26;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 21px;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.08);
+}
+
+.sb-slot-pill:focus {
+  outline: none;
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.65);
+}
+
+.sb-slot-bool {
+  height: 23px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background-color: #ffffff;
+  color: #171c26;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.08);
+}
+
+/* PCB signal-flow animation */
+@keyframes signalFlowDash {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.signal-flow-animated {
+  stroke-dasharray: 8 8;
+  animation: signalFlowDash 0.7s linear infinite;
+}
+
+@keyframes acousticRing {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.acoustic-wave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: acousticRing 1.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes rotorSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.motor-rotor-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rotorSpin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signal-flow-animated,
+  .acoustic-wave,
+  .motor-rotor-spin {
+    animation: none !important;
+  }
+}

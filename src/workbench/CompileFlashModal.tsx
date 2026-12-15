@@ -1,0 +1,350 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Download,
+  Play,
+  Usb,
+  X,
+} from 'lucide-react';
+import {
+  flashViaWebSerial,
+  isWebSerialSupported,
+  triggerTextDownload,
+  type FlashProgressEvent,
+} from '../hardware/webSerial';
+import { useCircuitStore } from './useCircuitStore';
+
+type ModalTab = 'deploy' | 'hex' | 'asm';
+
+export const CompileFlashModal: React.FC = () => {
+  const open = useCircuitStore((s) => s.compileModalOpen);
+  const board = useCircuitStore((s) => s.board);
+  const code = useCircuitStore((s) => s.code);
+  const presetId = useCircuitStore((s) => s.presetId);
+  const compileResult = useCircuitStore((s) => s.compileResult);
+  const closeCompileModal = useCircuitStore((s) => s.closeCompileModal);
+  const triggerVirtualFlash = useCircuitStore((s) => s.triggerVirtualFlash);
+
+  const [tab, setTab] = useState<ModalTab>('deploy');
+  const [baudRate, setBaudRate] = useState<number>(board === 'arduino-uno' ? 115200 : 115200);
+  const [usbStatus, setUsbStatus] = useState<FlashProgressEvent | null>(null);
+  const [usbBusy, setUsbBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeCompileModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, closeCompileModal]);
+
+  if (!open) return null;
+
+  const flashPct = Math.min(
+    100,
+    Math.round((compileResult.flashBytes / compileResult.flashMaxBytes) * 100)
+  );
+  const sramPct = Math.min(
+    100,
+    Math.round((compileResult.sramBytes / compileResult.sramMaxBytes) * 100)
+  );
+
+  const webSerialAvailable = isWebSerialSupported();
+
+  const handleUsbFlash = async () => {
+    if (!compileResult.ok || usbBusy) return;
+    setUsbBusy(true);
+    await flashViaWebSerial(compileResult.hexLines, board, baudRate, (ev) => {
+      setUsbStatus(ev);
+    });
+    setUsbBusy(false);
+  };
+
+  const handleDownloadIno = () => {
+    triggerTextDownload(`${presetId || 'sketch'}.ino`, code, 'text/plain');
+  };
+
+  const handleDownloadHex = () => {
+    if (!compileResult.ok) return;
+    triggerTextDownload(
+      `${presetId || 'firmware'}_${board}.hex`,
+      compileResult.hexLines.join('\r\n') + '\r\n',
+      'application/octet-stream'
+    );
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="compile-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeCompileModal();
+      }}
+    >
+      <div className="w-full max-w-2xl rounded-lg border border-active bg-panel text-primary shadow-2xl flex flex-col max-h-[88vh] overflow-hidden">
+        {/* Header */}
+        <div className="px-4 py-3 border-b border-subtle bg-elevated flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Cpu className="w-4 h-4 text-accent-primary shrink-0" />
+            <div className="min-w-0">
+              <h2 id="compile-modal-title" className="text-sm font-semibold m-0 truncate">
+                Compile &amp; Flash — {compileResult.boardLabel}
+              </h2>
+              <div className="text-[11px] text-secondary font-code truncate">
+                {compileResult.mcu} · {compileResult.clockMHz} MHz · Compiled {compileResult.compiledAt}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={closeCompileModal}
+            aria-label="Close compile dialog"
+            className="h-7 w-7 rounded text-secondary hover:text-primary hover:bg-hover flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Status & Memory Utilization */}
+        <div className="px-4 py-3 border-b border-subtle flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              {compileResult.ok ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-accent-success shrink-0" />
+                  <span className="text-accent-success">
+                    Build Succeeded · {compileResult.hexLines.length} Intel HEX records generated
+                  </span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="w-4 h-4 text-accent-danger shrink-0" />
+                  <span className="text-accent-danger">
+                    Build Failed — fix syntax errors before flashing
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadIno}
+                className="h-7 px-2.5 rounded bg-elevated border border-subtle text-xs font-medium text-primary hover:bg-hover inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>.ino</span>
+              </button>
+              <button
+                type="button"
+                disabled={!compileResult.ok}
+                onClick={handleDownloadHex}
+                className="h-7 px-2.5 rounded bg-elevated border border-subtle text-xs font-medium text-primary hover:bg-hover inline-flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>.hex</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-2.5 rounded bg-elevated border border-subtle">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-secondary">Program Flash</span>
+                <span className="font-code tabular-nums text-primary font-semibold">
+                  {compileResult.flashBytes.toLocaleString()} / {compileResult.flashMaxBytes.toLocaleString()} B ({flashPct}%)
+                </span>
+              </div>
+              <div className="h-1.5 rounded bg-canvas overflow-hidden">
+                <div
+                  className="h-full bg-accent-primary transition-all"
+                  style={{ width: `${Math.max(3, flashPct)}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded bg-elevated border border-subtle">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-secondary">Dynamic SRAM</span>
+                <span className="font-code tabular-nums text-primary font-semibold">
+                  {compileResult.sramBytes.toLocaleString()} / {compileResult.sramMaxBytes.toLocaleString()} B ({sramPct}%)
+                </span>
+              </div>
+              <div className="h-1.5 rounded bg-canvas overflow-hidden">
+                <div
+                  className="h-full bg-accent-run transition-all"
+                  style={{ width: `${Math.max(3, sramPct)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Compiler Diagnostics */}
+          {compileResult.diagnostics.length > 0 && (
+            <div className="flex flex-col gap-1 max-h-24 overflow-y-auto">
+              {compileResult.diagnostics.map((d, idx) => (
+                <div
+                  key={idx}
+                  className="px-2.5 py-1.5 rounded border border-subtle bg-canvas/50 text-xs flex items-center gap-2"
+                >
+                  <span
+                    className={`font-code font-semibold shrink-0 ${
+                      d.severity === 'error' ? 'text-accent-danger' : 'text-accent-warn'
+                    }`}
+                  >
+                    {d.code} · Line {d.line}
+                  </span>
+                  <span className="text-secondary truncate">{d.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Sub-tabs */}
+        <div className="px-4 pt-2.5 border-b border-subtle flex items-center gap-1" role="tablist">
+          {(
+            [
+              ['deploy', 'Flash to Hardware'],
+              ['hex', `Intel HEX (${compileResult.hexLines.length})`],
+              ['asm', 'MCU Assembly Preview'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-t border-b-2 transition-colors ${
+                tab === id
+                  ? 'border-accent-primary text-primary'
+                  : 'border-transparent text-secondary hover:text-primary'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Tab Body */}
+        <div className="p-4 overflow-y-auto flex-1 min-h-[210px]">
+          {tab === 'deploy' && (
+            <div className="flex flex-col gap-4">
+              {/* Option 1: Virtual Board Flash */}
+              <div className="p-3.5 rounded-md border border-subtle bg-elevated flex items-center justify-between gap-3 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-primary">
+                    1. Flash to On-Screen {compileResult.boardLabel}
+                  </div>
+                  <p className="text-xs text-secondary m-0 mt-1">
+                    Loads the compiled firmware onto the interactive board simulator and plays step-by-step signal traces.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!compileResult.ok}
+                  onClick={triggerVirtualFlash}
+                  className="h-9 px-4 rounded bg-accent-run text-white text-xs font-semibold hover:brightness-110 inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Flash &amp; Run Virtual</span>
+                </button>
+              </div>
+
+              {/* Option 2: Physical USB Board via Web Serial */}
+              <div className="p-3.5 rounded-md border border-subtle bg-elevated flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-primary">
+                      2. Direct USB Upload via Web Serial ({board === 'arduino-uno' ? 'STK500v1 Optiboot' : 'ElectroLab USB Bootloader'})
+                    </div>
+                    <p className="text-xs text-secondary m-0 mt-1">
+                      Connect a real {compileResult.boardLabel} over USB to transmit the compiled Intel HEX image directly from Chrome or Edge.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select
+                      aria-label="USB serial baud rate"
+                      value={baudRate}
+                      onChange={(e) => setBaudRate(Number(e.target.value))}
+                      className="h-9 px-2 rounded bg-panel border border-subtle text-xs font-code text-primary"
+                    >
+                      <option value={115200}>115200 bps</option>
+                      <option value={57600}>57600 bps</option>
+                      <option value={9600}>9600 bps</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!compileResult.ok || usbBusy}
+                      onClick={() => void handleUsbFlash()}
+                      className="h-9 px-4 rounded bg-accent-primary text-white text-xs font-semibold hover:brightness-110 inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+                    >
+                      <Usb className="w-3.5 h-3.5" />
+                      <span>{usbBusy ? 'Flashing...' : 'Connect & Flash USB'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {!webSerialAvailable && (
+                  <div className="text-[11px] text-secondary font-code">
+                    Browser note: Web Serial requires Chrome/Edge over HTTPS or localhost. You can always flash the Virtual Board or export the .hex/.ino file above.
+                  </div>
+                )}
+
+                {usbStatus && (
+                  <div className="p-2.5 rounded bg-canvas border border-subtle flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span
+                        className={
+                          usbStatus.phase === 'error'
+                            ? 'text-accent-danger font-medium'
+                            : usbStatus.phase === 'done'
+                              ? 'text-accent-success font-medium'
+                              : 'text-primary'
+                        }
+                      >
+                        {usbStatus.message}
+                      </span>
+                      <span className="font-code text-muted tabular-nums">{usbStatus.percent}%</span>
+                    </div>
+                    <div className="h-1.5 rounded bg-elevated overflow-hidden">
+                      <div
+                        className="h-full transition-all"
+                        style={{
+                          width: `${usbStatus.percent}%`,
+                          backgroundColor:
+                            usbStatus.phase === 'error'
+                              ? 'var(--accent-danger)'
+                              : 'var(--accent-primary)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'hex' && (
+            <pre className="m-0 p-3 rounded bg-canvas border border-subtle font-code text-[11px] text-primary overflow-x-auto leading-relaxed">
+              {compileResult.hexLines.length > 0
+                ? compileResult.hexLines.join('\n')
+                : 'No Intel HEX output — fix compilation errors first.'}
+            </pre>
+          )}
+
+          {tab === 'asm' && (
+            <pre className="m-0 p-3 rounded bg-canvas border border-subtle font-code text-[11px] text-secondary overflow-x-auto leading-relaxed">
+              {compileResult.assemblyPreview.join('\n')}
+            </pre>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
