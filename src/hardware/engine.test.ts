@@ -328,6 +328,11 @@ function createMockStk500Port(opts: {
         const byteAddr = currentWordAddr << 1;
         const slice = Array.from(flashMemory.subarray(byteAddr, byteAddr + len));
         pushBytes([0x14, ...slice, 0x10]);
+      } else if (cmd === 0x75) {
+        if (rxQueue.length < 2) return;
+        rxQueue.splice(0, 2);
+        // ATmega328P signature: 0x1E 0x95 0x0F
+        pushBytes([0x14, 0x1e, 0x95, 0x0f, 0x10]);
       } else {
         rxQueue.shift();
       }
@@ -385,7 +390,7 @@ function createMockStk500Port(opts: {
   };
 }
 
-test('flashViaWebSerial syncs cleanly with pre-sync noise, ChromeOS open retries, and auto-baud 57600 fallback', async () => {
+test('flashViaWebSerial syncs cleanly with pre-sync noise, ChromeOS open retries, signature read, and auto-baud 57600 fallback', async () => {
   const originalSerialDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serial');
   const mockPort = createMockStk500Port({
     expectedBaud: 57600,
@@ -405,12 +410,13 @@ test('flashViaWebSerial syncs cleanly with pre-sync noise, ChromeOS open retries
 
   try {
     const events: string[] = [];
+    const logs: string[] = [];
     const res = await flashViaWebSerial(
       [':040000000C9434002E', ':00000001FF'],
       'electrolab',
       0, // Auto: tries 115200 first, then falls back to 57600
       (ev) => events.push(`${ev.phase}:${ev.percent}`),
-      { port: mockPort }
+      { port: mockPort, onLog: (line) => logs.push(line) }
     );
 
     assert.equal(res.ok, true, res.message);
@@ -420,6 +426,7 @@ test('flashViaWebSerial syncs cleanly with pre-sync noise, ChromeOS open retries
     assert.equal(mockPort.flashMemory[2], 0x34);
     assert.equal(mockPort.flashMemory[3], 0x00);
     assert.ok(events.includes('done:100'));
+    assert.ok(logs.some((l) => l.includes('ATmega328P')));
   } finally {
     if (originalSerialDescriptor) {
       Object.defineProperty(navigator, 'serial', originalSerialDescriptor);
@@ -428,6 +435,28 @@ test('flashViaWebSerial syncs cleanly with pre-sync noise, ChromeOS open retries
     }
   }
 });
+
+test('dcMotorRun codegen emits quoted string direction and classifies iframe/ChromeOS USB errors', async () => {
+  const { classifyUsbError } = await import('./webSerial');
+  const { code } = blocksToCode(
+    {
+      globals: [],
+      setup: [],
+      loop: [{ id: 'm1', kind: 'dcMotor', channel: '1', dir: 'FWD', speed: '200' }],
+    },
+    'electrolab'
+  );
+  assert.match(code, /dcMotorRun\(1, "FWD", 200\);/);
+
+  const secErr = new Error('Access to the feature "serial" is disallowed by permissions policy');
+  secErr.name = 'SecurityError';
+  assert.match(classifyUsbError(secErr, 'electrolab'), /full Chrome tab/i);
+
+  const netErr = new Error('Failed to open serial port');
+  netErr.name = 'NetworkError';
+  assert.match(classifyUsbError(netErr, 'electrolab'), /ElectroLab USB port/i);
+});
+
 
 
 

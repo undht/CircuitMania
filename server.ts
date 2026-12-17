@@ -371,6 +371,10 @@ async function handleCompile(req: Request, res: Response): Promise<void> {
 async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '512kb' }));
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('Permissions-Policy', 'serial=(self)');
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({

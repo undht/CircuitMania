@@ -373,6 +373,9 @@ export function evaluateExpr(
   if (fnMatch) {
     const fn = fnMatch[1];
     const args = splitCallArgs(fnMatch[2]);
+    if (fn === 'String' && args[0]) {
+      return String(evaluateExpr(args[0], vars, inputs, currentTimeUs, board));
+    }
     if (fn === 'millis') return Math.floor(currentTimeUs / 1000);
     if (fn === 'micros') return Math.floor(currentTimeUs);
     if (fn === 'analogRead' && args[0]) {

@@ -195,7 +195,7 @@ void setup() {
 
 void loop() {
   int dist = readSensor("ultrasonic", 7, 8);
-  lcdPrint(0, 1, "Dist: " + dist + " cm");
+  lcdPrint(0, 1, String("Dist: ") + dist + " cm");
   servoWrite(6, 45);
   stepperMove(1, 12, 512);
   delay(220);

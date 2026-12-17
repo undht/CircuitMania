@@ -1,7 +1,7 @@
 // CircuitMania offline-capable service worker scoped to the current deployment.
 const SCOPE_URL = self.registration.scope;
 const CACHE_PREFIX = 'cm:' + encodeURIComponent(SCOPE_URL) + ':';
-const APP_CACHE = CACHE_PREFIX + 'app-v1';
+const APP_CACHE = CACHE_PREFIX + 'app-v2';
 const ASSETS_PREFIX = new URL('./assets/', SCOPE_URL).href;
 const SHELL = ['./', './index.html', './favicon.svg', './manifest.webmanifest'];
 
@@ -41,6 +41,7 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET' || !req.url.startsWith(SCOPE_URL) ||
       req.headers.has('Range') || req.headers.has('Authorization')) return;
   const url = new URL(req.url);
+  if (url.pathname.includes('/api/')) return;
   const asset = req.url.startsWith(ASSETS_PREFIX);
   const path = './' + url.pathname.slice(new URL(SCOPE_URL).pathname.length);
   if (!asset && !SHELL.includes(path)) return;

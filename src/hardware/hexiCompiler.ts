@@ -112,9 +112,67 @@ inline void lcdPrint(uint8_t col, uint8_t row, int val) { lcdPrint(col, row, Str
 inline void lcdPrint(uint8_t col, uint8_t row, long val) { lcdPrint(col, row, String(val)); }
 
 static uint8_t _elNeoPin = 6;
-inline void neoInit(uint8_t pin, uint16_t count = 1) { (void)count; _elNeoPin = pin; pinMode(pin, OUTPUT); }
-inline void neoSetPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b) { (void)index; (void)r; (void)g; (void)b; digitalWrite(_elNeoPin, HIGH); }
-inline void neoAction(const char* action) { (void)action; }
+static uint8_t _elNeoBuf[24] = {0};
+static uint16_t _elNeoCount = 1;
+
+static inline void _elNeoSendByte(volatile uint8_t* port, uint8_t hi, uint8_t lo, uint8_t b) {
+  for (uint8_t bit = 0x80; bit; bit >>= 1) {
+    if (b & bit) {
+      *port = hi;
+      __asm__ __volatile__("nop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\t");
+      *port = lo;
+      __asm__ __volatile__("nop\\n\\tnop\\n\\tnop\\n\\t");
+    } else {
+      *port = hi;
+      __asm__ __volatile__("nop\\n\\tnop\\n\\tnop\\n\\t");
+      *port = lo;
+      __asm__ __volatile__("nop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\t");
+    }
+  }
+}
+
+static inline void _elNeoShow() {
+  uint8_t portId = digitalPinToPort(_elNeoPin);
+  if (portId == NOT_A_PIN) return;
+  volatile uint8_t* port = portOutputRegister(portId);
+  uint8_t mask = digitalPinToBitMask(_elNeoPin);
+  uint8_t hi = *port | mask;
+  uint8_t lo = *port & (uint8_t)~mask;
+  uint16_t limit = _elNeoCount > 8 ? 8 : _elNeoCount;
+  noInterrupts();
+  for (uint16_t i = 0; i < limit; i++) {
+    _elNeoSendByte(port, hi, lo, _elNeoBuf[i * 3 + 1]); // G
+    _elNeoSendByte(port, hi, lo, _elNeoBuf[i * 3 + 0]); // R
+    _elNeoSendByte(port, hi, lo, _elNeoBuf[i * 3 + 2]); // B
+  }
+  interrupts();
+  delayMicroseconds(60);
+}
+
+inline void neoInit(uint8_t pin, uint16_t count = 1) {
+  _elNeoPin = pin;
+  _elNeoCount = count > 8 ? 8 : (count == 0 ? 1 : count);
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, LOW);
+  for (uint8_t i = 0; i < 24; i++) _elNeoBuf[i] = 0;
+  _elNeoShow();
+}
+
+inline void neoSetPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b) {
+  if (index < 8) {
+    _elNeoBuf[index * 3 + 0] = r;
+    _elNeoBuf[index * 3 + 1] = g;
+    _elNeoBuf[index * 3 + 2] = b;
+  }
+  _elNeoShow();
+}
+
+inline void neoAction(const char* action) {
+  if (action && strcmp(action, "clear") == 0) {
+    for (uint8_t i = 0; i < 24; i++) _elNeoBuf[i] = 0;
+  }
+  _elNeoShow();
+}
 
 inline void setRgbLed(uint8_t pR, uint8_t pG, uint8_t pB, uint8_t r, uint8_t g, uint8_t b) {
   pinMode(pR, OUTPUT); pinMode(pG, OUTPUT); pinMode(pB, OUTPUT);
@@ -141,7 +199,7 @@ inline void servoWrite(uint8_t pin, int angle) {
   int clamped = constrain(angle, 0, 180);
   int pulseUs = map(clamped, 0, 180, 544, 2400);
   pinMode(pin, OUTPUT);
-  for (uint8_t i = 0; i < 12; i++) {
+  for (uint8_t i = 0; i < 15; i++) {
     digitalWrite(pin, HIGH);
     delayMicroseconds(pulseUs);
     digitalWrite(pin, LOW);
@@ -152,7 +210,7 @@ inline void servoWrite(uint8_t pin, int angle) {
 inline void stepperMove(uint8_t motor, int rpm, int steps) {
   (void)motor;
   static const uint8_t seq[4][4] = {{1,0,1,0},{0,1,1,0},{0,1,0,1},{1,0,0,1}};
-  static const uint8_t pins[4] = {4, 5, 6, 7};
+  static const uint8_t pins[4] = {4, 6, 5, 7};
   for (uint8_t p = 0; p < 4; p++) pinMode(pins[p], OUTPUT);
   long stepDelayMs = max(2L, 60000L / ((long)max(1, rpm) * 2048L));
   int dir = steps >= 0 ? 1 : -1;

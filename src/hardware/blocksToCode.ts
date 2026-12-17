@@ -96,7 +96,7 @@ function formatBlockLines(
       break;
     case 'dcMotor':
       pushLine(
-        `${indent}dcMotorRun(${block.channel}, ${block.dir}, ${block.speed});`,
+        `${indent}dcMotorRun(${block.channel}, "${block.dir}", ${block.speed});`,
         block.id
       );
       break;
