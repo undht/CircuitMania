@@ -234,10 +234,14 @@ export async function flashViaWebSerial(
 
     // Pulse DTR/RTS to auto-reset ATmega328P into Optiboot bootloader
     if (port.setSignals) {
-      await port.setSignals({ dataTerminalReady: false, requestToSend: false });
-      await new Promise((r) => setTimeout(r, 150));
-      await port.setSignals({ dataTerminalReady: true, requestToSend: true });
-      await new Promise((r) => setTimeout(r, 220));
+      try {
+        await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+        await new Promise((r) => setTimeout(r, 150));
+        await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+        await new Promise((r) => setTimeout(r, 220));
+      } catch {
+        // Some ChromeOS USB-serial drivers disallow setSignals; continue to sync
+      }
     }
 
     await readerHelper.drain(80);
