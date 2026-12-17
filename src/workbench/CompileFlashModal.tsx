@@ -10,10 +10,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  describeSerialPort,
   flashViaWebSerial,
+  getAuthorizedSerialPorts,
+  getSerialApi,
+  isChromeOsClient,
   isWebSerialSupported,
+  requestSerialPort,
   triggerTextDownload,
   type FlashProgressEvent,
+  type SerialPortLike,
 } from '../hardware/webSerial';
 import { useCircuitStore } from './useCircuitStore';
 
@@ -32,7 +38,9 @@ export const CompileFlashModal: React.FC = () => {
   const triggerVirtualFlash = useCircuitStore((s) => s.triggerVirtualFlash);
 
   const [tab, setTab] = useState<ModalTab>('deploy');
-  const [baudRate, setBaudRate] = useState<number>(115200);
+  const [baudRate, setBaudRate] = useState<number>(0); // 0 = Auto (115200 -> 57600)
+  const [pairedPort, setPairedPort] = useState<SerialPortLike | null>(null);
+  const [portReconnecting, setPortReconnecting] = useState(false);
   const [usbStatus, setUsbStatus] = useState<FlashProgressEvent | null>(null);
   const [usbBusy, setUsbBusy] = useState(false);
 
@@ -44,6 +52,43 @@ export const CompileFlashModal: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, closeCompileModal]);
+
+  useEffect(() => {
+    if (!open || !isWebSerialSupported()) return;
+    let active = true;
+
+    const refreshPorts = async () => {
+      const ports = await getAuthorizedSerialPorts();
+      if (!active) return;
+      setPairedPort((prev) => {
+        if (prev && ports.includes(prev)) return prev;
+        return ports[0] ?? null;
+      });
+      if (ports.length > 0) {
+        setPortReconnecting(false);
+      }
+    };
+
+    void refreshPorts();
+
+    const serial = getSerialApi();
+    const onConnect = () => {
+      setPortReconnecting(false);
+      void refreshPorts();
+    };
+    const onDisconnect = () => {
+      setPortReconnecting(true);
+      void refreshPorts();
+    };
+
+    serial?.addEventListener?.('connect', onConnect);
+    serial?.addEventListener?.('disconnect', onDisconnect);
+    return () => {
+      active = false;
+      serial?.removeEventListener?.('connect', onConnect);
+      serial?.removeEventListener?.('disconnect', onDisconnect);
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -57,15 +102,46 @@ export const CompileFlashModal: React.FC = () => {
   );
 
   const webSerialAvailable = isWebSerialSupported();
+  const isChromeOs = isChromeOsClient();
 
   const canFlashUsb = !realCompiling && realCompileSource === 'avr-gcc' && compileResult.ok && compileResult.hexLines.length > 0;
+
+  const handleSelectPort = async () => {
+    if (!webSerialAvailable || usbBusy) return;
+    try {
+      const port = await requestSerialPort();
+      setPairedPort(port);
+      setPortReconnecting(false);
+      setUsbStatus({
+        phase: 'connecting',
+        percent: 0,
+        message: `Paired ${describeSerialPort(port)}. Ready to flash.`,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'NotFoundError') return;
+      setUsbStatus({
+        phase: 'error',
+        percent: 0,
+        message: err instanceof Error ? err.message : 'Could not access USB serial port.',
+      });
+    }
+  };
 
   const handleUsbFlash = async () => {
     if (!canFlashUsb || usbBusy) return;
     setUsbBusy(true);
-    await flashViaWebSerial(compileResult.hexLines, board, baudRate, (ev) => {
-      setUsbStatus(ev);
-    });
+    const result = await flashViaWebSerial(
+      compileResult.hexLines,
+      board,
+      baudRate,
+      (ev) => {
+        setUsbStatus(ev);
+      },
+      { port: pairedPort }
+    );
+    if (result.port) {
+      setPairedPort(result.port);
+    }
     setUsbBusy(false);
   };
 
@@ -286,18 +362,39 @@ export const CompileFlashModal: React.FC = () => {
                     <p className="text-xs text-secondary m-0 mt-1">
                       Connect a real {compileResult.boardLabel} over USB to transmit the compiled Intel HEX image directly from Chrome or Edge.
                     </p>
+                    {webSerialAvailable && (
+                      <div className="text-[11px] font-code text-secondary mt-1.5">
+                        {portReconnecting
+                          ? 'USB disconnected — waiting for board to re-enumerate…'
+                          : pairedPort
+                            ? `Paired: ${describeSerialPort(pairedPort)}`
+                            : 'No USB port paired yet'}
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <select
                       aria-label="USB serial baud rate"
                       value={baudRate}
                       onChange={(e) => setBaudRate(Number(e.target.value))}
                       className="h-9 px-2 rounded bg-panel border border-subtle text-xs font-code text-primary"
                     >
+                      <option value={0}>Auto (115200 → 57600)</option>
                       <option value={115200}>115200 bps (Optiboot)</option>
                       <option value={57600}>57600 bps (Old Bootloader)</option>
+                      <option value={19200}>19200 bps (Legacy)</option>
                       <option value={9600}>9600 bps</option>
                     </select>
+                    {webSerialAvailable && (
+                      <button
+                        type="button"
+                        disabled={usbBusy}
+                        onClick={() => void handleSelectPort()}
+                        className="h-9 px-3 rounded bg-panel border border-subtle text-xs font-medium text-primary hover:bg-hover disabled:opacity-40 whitespace-nowrap"
+                      >
+                        {pairedPort ? 'Change USB' : 'Pair USB'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={!canFlashUsb || usbBusy}
@@ -306,7 +403,13 @@ export const CompileFlashModal: React.FC = () => {
                     >
                       <Usb className="w-3.5 h-3.5" />
                       <span>
-                        {realCompiling ? 'Compiling...' : usbBusy ? 'Flashing...' : 'Connect & Flash USB'}
+                        {realCompiling
+                          ? 'Compiling...'
+                          : usbBusy
+                            ? 'Flashing...'
+                            : pairedPort
+                              ? 'Flash USB'
+                              : 'Connect & Flash USB'}
                       </span>
                     </button>
                   </div>
@@ -315,6 +418,14 @@ export const CompileFlashModal: React.FC = () => {
                 {!webSerialAvailable && (
                   <div className="text-[11px] text-secondary font-code">
                     Browser note: Web Serial requires Chrome/Edge over HTTPS or localhost. You can always flash the Virtual Board or export the .hex/.ino file above.
+                  </div>
+                )}
+
+                {webSerialAvailable && (isChromeOs || usbStatus?.phase === 'error') && (
+                  <div className="text-[11px] text-secondary leading-relaxed">
+                    {isChromeOs
+                      ? 'Chromebook note: Keep ElectroLab power ON so USB does not brown out, wait ~2s after plugging in before pairing, and dismiss ChromeOS "Connect to Linux" prompts (which detach USB from Chrome).'
+                      : 'Tip: If your board has no auto-reset capacitor, press and release its Reset button right as Flashing starts.'}
                   </div>
                 )}
 

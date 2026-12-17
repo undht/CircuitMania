@@ -6,7 +6,7 @@ import { compileSketch } from './compiler';
 import { DEFAULT_BOARD_INPUTS, simulateProgram, traceCode } from './simulator';
 import { SKETCH_PRESETS } from './presets';
 import { prepareSketchForHexi } from './hexiCompiler';
-import { parseIntelHex } from './webSerial';
+import { flashViaWebSerial, parseIntelHex, type SerialPortLike } from './webSerial';
 import type { BlockProgram } from './types';
 
 test('Blocks -> Code -> Blocks round-trip preserves Arduino sketch structure', () => {
@@ -264,6 +264,169 @@ test('prepareSketchForHexi inlines pure Wire.h ElectroLab shim when ElectroLab.h
   assert.ok(prepared.sketch.includes('#include <Wire.h>'));
   assert.ok(prepared.sketch.includes('inline void matrixPixel'));
   assert.ok(prepared.lineOffset > 20);
+});
+
+function createMockStk500Port(opts: {
+  expectedBaud: number;
+  failInitialOpenCount?: number;
+  rejectRts?: boolean;
+  ignoreFirstSyncCount?: number;
+  injectPreSyncNoise?: boolean;
+}): SerialPortLike & { flashMemory: Uint8Array } {
+  const flashMemory = new Uint8Array(256).fill(0xff);
+  let currentWordAddr = 0;
+  let openAttempts = 0;
+  let currentBaud = 0;
+  let syncCalls = 0;
+  let rxQueue: number[] = [];
+  let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+
+  const pushBytes = (bytes: number[]) => {
+    if (controllerRef) {
+      controllerRef.enqueue(new Uint8Array(bytes));
+    }
+  };
+
+  const handleIncoming = (chunk: Uint8Array) => {
+    if (currentBaud !== opts.expectedBaud) return;
+    for (const b of chunk) rxQueue.push(b);
+
+    while (rxQueue.length > 0) {
+      const cmd = rxQueue[0];
+      if (cmd === 0x30) {
+        if (rxQueue.length < 2) return;
+        rxQueue.splice(0, 2);
+        syncCalls += 1;
+        if (syncCalls <= (opts.ignoreFirstSyncCount ?? 0)) continue;
+        if (opts.injectPreSyncNoise && syncCalls === (opts.ignoreFirstSyncCount ?? 0) + 1) {
+          pushBytes([0x00, 0x14, 0x10]);
+        } else {
+          pushBytes([0x14, 0x10]);
+        }
+      } else if (cmd === 0x50 || cmd === 0x51) {
+        if (rxQueue.length < 2) return;
+        rxQueue.splice(0, 2);
+        pushBytes([0x14, 0x10]);
+      } else if (cmd === 0x55) {
+        if (rxQueue.length < 4) return;
+        currentWordAddr = rxQueue[1] | (rxQueue[2] << 8);
+        rxQueue.splice(0, 4);
+        pushBytes([0x14, 0x10]);
+      } else if (cmd === 0x64) {
+        if (rxQueue.length < 5) return;
+        const len = (rxQueue[1] << 8) | rxQueue[2];
+        if (rxQueue.length < 5 + len) return;
+        const data = rxQueue.slice(4, 4 + len);
+        rxQueue.splice(0, 5 + len);
+        const byteAddr = currentWordAddr << 1;
+        flashMemory.set(data, byteAddr);
+        pushBytes([0x14, 0x10]);
+      } else if (cmd === 0x74) {
+        if (rxQueue.length < 5) return;
+        const len = (rxQueue[1] << 8) | rxQueue[2];
+        rxQueue.splice(0, 5);
+        const byteAddr = currentWordAddr << 1;
+        const slice = Array.from(flashMemory.subarray(byteAddr, byteAddr + len));
+        pushBytes([0x14, ...slice, 0x10]);
+      } else {
+        rxQueue.shift();
+      }
+    }
+  };
+
+  let readable: ReadableStream<Uint8Array> | null = null;
+  let writable: WritableStream<Uint8Array> | null = null;
+
+  return {
+    flashMemory,
+    get readable() {
+      return readable;
+    },
+    get writable() {
+      return writable;
+    },
+    getInfo() {
+      return { usbVendorId: 0x1a86, usbProductId: 0x7523 };
+    },
+    async setSignals(signals) {
+      if (opts.rejectRts && signals.requestToSend !== undefined) {
+        throw new Error('RTS unsupported on driver');
+      }
+    },
+    async open({ baudRate }) {
+      openAttempts += 1;
+      if (openAttempts <= (opts.failInitialOpenCount ?? 0)) {
+        const err = new Error('Failed to open serial port');
+        err.name = 'NetworkError';
+        throw err;
+      }
+      currentBaud = baudRate;
+      syncCalls = 0;
+      rxQueue = [];
+      readable = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controllerRef = controller;
+        },
+        cancel() {
+          controllerRef = null;
+        },
+      });
+      writable = new WritableStream<Uint8Array>({
+        write(chunk) {
+          handleIncoming(chunk);
+        },
+      });
+    },
+    async close() {
+      readable = null;
+      writable = null;
+      controllerRef = null;
+    },
+  };
+}
+
+test('flashViaWebSerial syncs cleanly with pre-sync noise, ChromeOS open retries, and auto-baud 57600 fallback', async () => {
+  const originalSerialDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serial');
+  const mockPort = createMockStk500Port({
+    expectedBaud: 57600,
+    failInitialOpenCount: 1,
+    rejectRts: true,
+    ignoreFirstSyncCount: 2,
+    injectPreSyncNoise: true,
+  });
+
+  Object.defineProperty(navigator, 'serial', {
+    configurable: true,
+    value: {
+      requestPort: async () => mockPort,
+      getPorts: async () => [mockPort],
+    },
+  });
+
+  try {
+    const events: string[] = [];
+    const res = await flashViaWebSerial(
+      [':040000000C9434002E', ':00000001FF'],
+      'electrolab',
+      0, // Auto: tries 115200 first, then falls back to 57600
+      (ev) => events.push(`${ev.phase}:${ev.percent}`),
+      { port: mockPort }
+    );
+
+    assert.equal(res.ok, true, res.message);
+    assert.match(res.message, /57600 baud/);
+    assert.equal(mockPort.flashMemory[0], 0x0c);
+    assert.equal(mockPort.flashMemory[1], 0x94);
+    assert.equal(mockPort.flashMemory[2], 0x34);
+    assert.equal(mockPort.flashMemory[3], 0x00);
+    assert.ok(events.includes('done:100'));
+  } finally {
+    if (originalSerialDescriptor) {
+      Object.defineProperty(navigator, 'serial', originalSerialDescriptor);
+    } else {
+      delete (navigator as unknown as Record<string, unknown>).serial;
+    }
+  }
 });
 
 
