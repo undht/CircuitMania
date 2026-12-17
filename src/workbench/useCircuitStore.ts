@@ -571,8 +571,22 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: st.code, board: st.board }),
       });
-      const data = (await resp.json()) as Partial<CompileResult> & { error?: string };
+      const text = await resp.text();
+      let data: (Partial<CompileResult> & { error?: string }) | null = null;
+      try {
+        data = JSON.parse(text) as Partial<CompileResult> & { error?: string };
+      } catch {
+        data = null;
+      }
       if (reqSeq !== compileReqCounter) return;
+      if (!data) {
+        set({
+          realCompiling: false,
+          realCompileSource: 'simulator',
+          realCompileError: `AVR compile server unavailable (HTTP ${resp.status}). Use the live app server to compile.`,
+        });
+        return;
+      }
       if (!resp.ok && !('diagnostics' in data)) {
         set({
           realCompiling: false,

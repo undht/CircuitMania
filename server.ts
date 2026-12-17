@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import express from 'express';
@@ -10,7 +10,7 @@ import type { Request, Response } from 'express';
 const execFileAsync = promisify(execFile);
 
 const ROOT_DIR = process.cwd();
-const ARDUINO_DIR = path.join(ROOT_DIR, '.arduino');
+const ARDUINO_DIR = '/tmp/circuitmania-arduino';
 const ARDUINO_CLI = path.join(ARDUINO_DIR, 'arduino-cli');
 const HARDWARE_LIBS = path.join(ROOT_DIR, 'hardware-libs');
 const BUILD_CACHE_ROOT = '/tmp/circuitmania-builds';
@@ -19,6 +19,16 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 const ELECTROLAB_HELPERS_RE =
   /\b(matrixInit|matrixPixel|matrixIcon|lcdInit|lcdPrint|lcdClear|neoInit|neoSetPixel|neoAction|servoWrite|setRgbLed|elSetLed|elSetMotor|elSevenSeg|dcMotorRun|stepperMove|readSensor|rtcSetTime|sdWrite|btBegin|btSend|wifiConnect|iotSend|irSend)\s*\(/;
+
+const REQUIRED_LIBRARIES = [
+  'Adafruit LED Backpack Library',
+  'Adafruit GFX Library',
+  'LiquidCrystal I2C',
+  'Adafruit NeoPixel',
+  'Servo',
+  'Stepper',
+  'LedControl',
+];
 
 interface CompileDiagnostic {
   line: number;
@@ -50,6 +60,87 @@ function getArduinoEnv(): NodeJS.ProcessEnv {
     ARDUINO_DIRECTORIES_DOWNLOADS: path.join(ARDUINO_DIR, 'downloads'),
     ARDUINO_DIRECTORIES_USER: path.join(ARDUINO_DIR, 'user'),
   };
+}
+
+function isToolchainReady(): boolean {
+  return (
+    existsSync(ARDUINO_CLI) &&
+    existsSync(path.join(ARDUINO_DIR, 'data', 'packages', 'arduino', 'hardware', 'avr')) &&
+    existsSync(path.join(ARDUINO_DIR, 'user', 'libraries', 'Adafruit_LED_Backpack_Library'))
+  );
+}
+
+let toolchainSetupPromise: Promise<void> | null = null;
+let toolchainStatus = 'idle';
+
+async function ensureArduinoToolchain(): Promise<void> {
+  if (isToolchainReady()) {
+    toolchainStatus = 'ready';
+    return;
+  }
+  if (toolchainSetupPromise) {
+    return toolchainSetupPromise;
+  }
+
+  toolchainSetupPromise = (async () => {
+    try {
+      toolchainStatus = 'installing';
+      await mkdir(ARDUINO_DIR, { recursive: true });
+      const env = getArduinoEnv();
+
+      if (!existsSync(ARDUINO_CLI)) {
+        const tarPath = path.join(ARDUINO_DIR, 'arduino-cli.tar.gz');
+        await execFileAsync(
+          'curl',
+          ['-fsSL', 'https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_Linux_64bit.tar.gz', '-o', tarPath],
+          { timeout: 120_000 }
+        );
+        await execFileAsync('tar', ['-xzf', tarPath, '-C', ARDUINO_DIR], { timeout: 60_000 });
+        await rm(tarPath, { force: true });
+      }
+
+      if (!existsSync(path.join(ARDUINO_DIR, 'data', 'packages', 'arduino', 'hardware', 'avr'))) {
+        await execFileAsync(ARDUINO_CLI, ['core', 'update-index'], { env, timeout: 120_000 });
+        await execFileAsync(ARDUINO_CLI, ['core', 'install', 'arduino:avr'], {
+          env,
+          timeout: 300_000,
+          maxBuffer: 8 * 1024 * 1024,
+        });
+      }
+
+      if (!existsSync(path.join(ARDUINO_DIR, 'user', 'libraries', 'Adafruit_LED_Backpack_Library'))) {
+        await execFileAsync(ARDUINO_CLI, ['lib', 'install', ...REQUIRED_LIBRARIES], {
+          env,
+          timeout: 300_000,
+          maxBuffer: 8 * 1024 * 1024,
+        });
+      }
+
+      await rm(path.join(ARDUINO_DIR, 'downloads'), { recursive: true, force: true });
+      toolchainStatus = 'ready';
+    } catch (err) {
+      toolchainStatus = 'error';
+      toolchainSetupPromise = null;
+      throw err;
+    }
+  })();
+
+  return toolchainSetupPromise;
+}
+
+async function findAvrTool(toolName: string): Promise<string | null> {
+  const avrGccDir = path.join(ARDUINO_DIR, 'data', 'packages', 'arduino', 'tools', 'avr-gcc');
+  if (!existsSync(avrGccDir)) return null;
+  try {
+    const versions = await readdir(avrGccDir);
+    for (const ver of versions) {
+      const candidate = path.join(avrGccDir, ver, 'bin', toolName);
+      if (existsSync(candidate)) return candidate;
+    }
+  } catch {
+    // ignore fs errors
+  }
+  return null;
 }
 
 function prepareSketchSource(rawCode: string): { source: string; addedLines: number } {
@@ -102,18 +193,8 @@ function parseCompilerDiagnostics(rawText: string, addedLines: number): CompileD
 }
 
 async function getElfSizes(elfPath: string): Promise<{ flashBytes: number; sramBytes: number }> {
-  const sizePath = path.join(
-    ARDUINO_DIR,
-    'data',
-    'packages',
-    'arduino',
-    'tools',
-    'avr-gcc',
-    '7.3.0-atmel3.6.1-arduino7',
-    'bin',
-    'avr-size'
-  );
-  if (!existsSync(sizePath) || !existsSync(elfPath)) {
+  const sizePath = await findAvrTool('avr-size');
+  if (!sizePath || !existsSync(elfPath)) {
     return { flashBytes: 0, sramBytes: 0 };
   }
   try {
@@ -133,18 +214,8 @@ async function getElfSizes(elfPath: string): Promise<{ flashBytes: number; sramB
 }
 
 async function generateAssemblyPreview(elfPath: string): Promise<string[]> {
-  const objdumpPath = path.join(
-    ARDUINO_DIR,
-    'data',
-    'packages',
-    'arduino',
-    'tools',
-    'avr-gcc',
-    '7.3.0-atmel3.6.1-arduino7',
-    'bin',
-    'avr-objdump'
-  );
-  if (!existsSync(objdumpPath) || !existsSync(elfPath)) return [];
+  const objdumpPath = await findAvrTool('avr-objdump');
+  if (!objdumpPath || !existsSync(elfPath)) return [];
 
   try {
     const { stdout } = await execFileAsync(objdumpPath, ['-d', '-S', elfPath], {
@@ -176,13 +247,7 @@ async function handleCompile(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    if (!existsSync(ARDUINO_CLI)) {
-      res.status(503).json({
-        ok: false,
-        error: 'AVR toolchain (arduino-cli) is not installed on the server.',
-      });
-      return;
-    }
+    await ensureArduinoToolchain();
 
     const { source, addedLines } = prepareSketchSource(rawCode);
     const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
@@ -310,7 +375,8 @@ async function startServer(): Promise<void> {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
-      avrReady: existsSync(ARDUINO_CLI),
+      avrReady: isToolchainReady(),
+      toolchainStatus,
     });
   });
 
@@ -335,6 +401,9 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`CircuitMania server listening on http://0.0.0.0:${PORT}`);
+    void ensureArduinoToolchain().catch((err) => {
+      console.error('AVR toolchain background install failed:', err);
+    });
   });
 }
 
