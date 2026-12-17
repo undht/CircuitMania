@@ -5,6 +5,7 @@ import { codeToBlocks } from './codeToBlocks';
 import { compileSketch } from './compiler';
 import { DEFAULT_BOARD_INPUTS, simulateProgram, traceCode } from './simulator';
 import { SKETCH_PRESETS } from './presets';
+import { parseIntelHex } from './webSerial';
 import type { BlockProgram } from './types';
 
 test('Blocks -> Code -> Blocks round-trip preserves Arduino sketch structure', () => {
@@ -240,6 +241,19 @@ test('Real ElectroLab board targets ATmega328P-PU 16 MHz and tracks live LCD, Ma
   assert.equal(roboLast.peripherals.sdLastFile, 'sonar.csv');
   assert.ok(roboLast.peripherals.ultrasonicCm !== null && roboLast.peripherals.ultrasonicCm > 0);
   assert.equal(roboLast.peripherals.lcd[1], `Dist: ${roboLast.peripherals.ultrasonicCm} cm`);
+});
+
+test('parseIntelHex decodes data records into 128-byte aligned ATmega328P flash pages', () => {
+  const bytes = parseIntelHex([
+    ':040000000C9434002E',
+    ':00000001FF',
+  ]);
+  assert.equal(bytes.length, 128);
+  assert.equal(bytes[0], 0x0c);
+  assert.equal(bytes[1], 0x94);
+  assert.equal(bytes[2], 0x34);
+  assert.equal(bytes[3], 0x00);
+  assert.equal(bytes[4], 0xff);
 });
 
 

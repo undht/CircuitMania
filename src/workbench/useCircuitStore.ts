@@ -43,6 +43,9 @@ interface CircuitState {
   playSpeed: number;
   compileResult: CompileResult;
   compileModalOpen: boolean;
+  realCompiling: boolean;
+  realCompileSource: 'avr-gcc' | 'simulator';
+  realCompileError: string | null;
   flashPulseAt: number;
   toast: string | null;
 
@@ -73,6 +76,7 @@ interface CircuitState {
   setAnalogInput: (pin: string, value: number) => void;
   toggleButtonInput: (pin: string) => void;
   openCompileModal: () => void;
+  compileWithAvrBackend: () => Promise<void>;
   closeCompileModal: () => void;
   triggerVirtualFlash: () => void;
   showToast: (msg: string) => void;
@@ -109,6 +113,7 @@ const initialCompile = compileSketch(initialBlankCode, initialBoard, {
 });
 
 let blockUid = 1000;
+let compileReqCounter = 0;
 export function createUniqueBlockId(prefix: string): string {
   blockUid += 1;
   return `${prefix}_u${blockUid}`;
@@ -196,6 +201,9 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
   playSpeed: 1,
   compileResult: initialCompile,
   compileModalOpen: false,
+  realCompiling: false,
+  realCompileSource: 'simulator',
+  realCompileError: null,
   flashPulseAt: 0,
   toast: null,
 
@@ -544,22 +552,83 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
   openCompileModal: () => {
     const st = get();
     const compiled = compileSketch(st.code, st.board);
-    set({ compileResult: compiled, compileModalOpen: true });
+    set({
+      compileResult: compiled,
+      compileModalOpen: true,
+      realCompiling: true,
+      realCompileSource: 'simulator',
+      realCompileError: null,
+    });
+    void get().compileWithAvrBackend();
   },
 
-  closeCompileModal: () =>
+  compileWithAvrBackend: async () => {
+    const reqSeq = ++compileReqCounter;
+    const st = get();
+    try {
+      const resp = await fetch('/api/compile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: st.code, board: st.board }),
+      });
+      const data = (await resp.json()) as Partial<CompileResult> & { error?: string };
+      if (reqSeq !== compileReqCounter) return;
+      if (!resp.ok && !('diagnostics' in data)) {
+        set({
+          realCompiling: false,
+          realCompileSource: 'simulator',
+          realCompileError: data.error || `Compiler HTTP ${resp.status}`,
+        });
+        return;
+      }
+      set((cur) => ({
+        realCompiling: false,
+        realCompileSource: 'avr-gcc',
+        realCompileError: null,
+        compileResult: {
+          ...cur.compileResult,
+          ok: Boolean(data.ok),
+          flashBytes: typeof data.flashBytes === 'number' ? data.flashBytes : cur.compileResult.flashBytes,
+          flashMaxBytes:
+            typeof data.flashMaxBytes === 'number' ? data.flashMaxBytes : cur.compileResult.flashMaxBytes,
+          sramBytes: typeof data.sramBytes === 'number' ? data.sramBytes : cur.compileResult.sramBytes,
+          sramMaxBytes:
+            typeof data.sramMaxBytes === 'number' ? data.sramMaxBytes : cur.compileResult.sramMaxBytes,
+          diagnostics: Array.isArray(data.diagnostics) ? data.diagnostics : cur.compileResult.diagnostics,
+          hexLines: Array.isArray(data.hexLines) ? data.hexLines : cur.compileResult.hexLines,
+          assemblyPreview: Array.isArray(data.assemblyPreview)
+            ? data.assemblyPreview
+            : cur.compileResult.assemblyPreview,
+          binarySize: typeof data.binarySize === 'number' ? data.binarySize : cur.compileResult.binarySize,
+          compiledAt: typeof data.compiledAt === 'string' ? data.compiledAt : cur.compileResult.compiledAt,
+        },
+      }));
+    } catch (err) {
+      if (reqSeq !== compileReqCounter) return;
+      const msg = err instanceof Error ? err.message : 'Unable to reach AVR compiler backend.';
+      set({
+        realCompiling: false,
+        realCompileSource: 'simulator',
+        realCompileError: msg,
+      });
+    }
+  },
+
+  closeCompileModal: () => {
+    compileReqCounter += 1;
     set((s) => ({
       compileModalOpen: false,
+      realCompiling: false,
       compileResult:
         s.compileResult.hexLines.length > 0 || s.compileResult.assemblyPreview.length > 0
           ? {
               ...s.compileResult,
               hexLines: [],
-              hexText: '',
               assemblyPreview: [],
             }
           : s.compileResult,
-    })),
+    }));
+  },
 
   triggerVirtualFlash: () => {
     const st = get();

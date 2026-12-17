@@ -134,6 +134,52 @@ void loop() {
 }`,
   },
   {
+    id: 'electrolab-christmas-tree',
+    board: 'electrolab',
+    title: 'Christmas Tree 8×8 (Árbol de Navidad)',
+    summary: 'Draws a Christmas tree on the 8×8 LED Matrix and blinks the star at the top.',
+    code: `#include <ElectroLab.h>
+
+void setup() {
+  matrixInit(0x70);
+  matrixPixel(3, 0, HIGH);
+  matrixPixel(2, 1, HIGH);
+  matrixPixel(3, 1, HIGH);
+  matrixPixel(4, 1, HIGH);
+  matrixPixel(1, 2, HIGH);
+  matrixPixel(2, 2, HIGH);
+  matrixPixel(3, 2, HIGH);
+  matrixPixel(4, 2, HIGH);
+  matrixPixel(5, 2, HIGH);
+  matrixPixel(2, 3, HIGH);
+  matrixPixel(3, 3, HIGH);
+  matrixPixel(4, 3, HIGH);
+  matrixPixel(1, 4, HIGH);
+  matrixPixel(2, 4, HIGH);
+  matrixPixel(3, 4, HIGH);
+  matrixPixel(4, 4, HIGH);
+  matrixPixel(5, 4, HIGH);
+  matrixPixel(0, 5, HIGH);
+  matrixPixel(1, 5, HIGH);
+  matrixPixel(2, 5, HIGH);
+  matrixPixel(3, 5, HIGH);
+  matrixPixel(4, 5, HIGH);
+  matrixPixel(5, 5, HIGH);
+  matrixPixel(6, 5, HIGH);
+  matrixPixel(3, 6, HIGH);
+  matrixPixel(2, 7, HIGH);
+  matrixPixel(3, 7, HIGH);
+  matrixPixel(4, 7, HIGH);
+}
+
+void loop() {
+  matrixPixel(3, 0, LOW);
+  delay(350);
+  matrixPixel(3, 0, HIGH);
+  delay(350);
+}`,
+  },
+  {
     id: 'electrolab-robotics',
     board: 'electrolab',
     title: 'ElectroLab Ultrasonic, Servo & Stepper',

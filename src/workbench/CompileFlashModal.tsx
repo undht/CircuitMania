@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Cpu,
   Download,
+  Loader2,
   Play,
   Usb,
   X,
@@ -24,11 +25,14 @@ export const CompileFlashModal: React.FC = () => {
   const code = useCircuitStore((s) => s.code);
   const presetId = useCircuitStore((s) => s.presetId);
   const compileResult = useCircuitStore((s) => s.compileResult);
+  const realCompiling = useCircuitStore((s) => s.realCompiling);
+  const realCompileSource = useCircuitStore((s) => s.realCompileSource);
+  const realCompileError = useCircuitStore((s) => s.realCompileError);
   const closeCompileModal = useCircuitStore((s) => s.closeCompileModal);
   const triggerVirtualFlash = useCircuitStore((s) => s.triggerVirtualFlash);
 
   const [tab, setTab] = useState<ModalTab>('deploy');
-  const [baudRate, setBaudRate] = useState<number>(board === 'arduino-uno' ? 115200 : 115200);
+  const [baudRate, setBaudRate] = useState<number>(115200);
   const [usbStatus, setUsbStatus] = useState<FlashProgressEvent | null>(null);
   const [usbBusy, setUsbBusy] = useState(false);
 
@@ -54,8 +58,10 @@ export const CompileFlashModal: React.FC = () => {
 
   const webSerialAvailable = isWebSerialSupported();
 
+  const canFlashUsb = !realCompiling && realCompileSource === 'avr-gcc' && compileResult.ok && compileResult.hexLines.length > 0;
+
   const handleUsbFlash = async () => {
-    if (!compileResult.ok || usbBusy) return;
+    if (!canFlashUsb || usbBusy) return;
     setUsbBusy(true);
     await flashViaWebSerial(compileResult.hexLines, board, baudRate, (ev) => {
       setUsbStatus(ev);
@@ -114,18 +120,32 @@ export const CompileFlashModal: React.FC = () => {
         <div className="px-4 py-3 border-b border-subtle flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 text-xs font-semibold">
-              {compileResult.ok ? (
+              {realCompiling ? (
+                <>
+                  <Loader2 className="w-4 h-4 text-accent-primary animate-spin shrink-0" />
+                  <span className="text-primary">
+                    Compiling ATmega328P firmware with avr-gcc…
+                  </span>
+                </>
+              ) : realCompileError ? (
+                <>
+                  <AlertTriangle className="w-4 h-4 text-accent-danger shrink-0" />
+                  <span className="text-accent-danger">
+                    AVR compiler error: {realCompileError}
+                  </span>
+                </>
+              ) : compileResult.ok ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-accent-success shrink-0" />
                   <span className="text-accent-success">
-                    Build Succeeded · {compileResult.hexLines.length} Intel HEX records generated
+                    Build Succeeded ({realCompileSource === 'avr-gcc' ? 'avr-gcc' : 'simulator'}) · {compileResult.hexLines.length} Intel HEX records
                   </span>
                 </>
               ) : (
                 <>
                   <AlertTriangle className="w-4 h-4 text-accent-danger shrink-0" />
                   <span className="text-accent-danger">
-                    Build Failed — fix syntax errors before flashing
+                    Build Failed — fix errors before flashing
                   </span>
                 </>
               )}
@@ -141,7 +161,7 @@ export const CompileFlashModal: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={!compileResult.ok}
+                disabled={!canFlashUsb}
                 onClick={handleDownloadHex}
                 className="h-7 px-2.5 rounded bg-elevated border border-subtle text-xs font-medium text-primary hover:bg-hover inline-flex items-center gap-1.5 disabled:opacity-40"
               >
@@ -274,18 +294,20 @@ export const CompileFlashModal: React.FC = () => {
                       onChange={(e) => setBaudRate(Number(e.target.value))}
                       className="h-9 px-2 rounded bg-panel border border-subtle text-xs font-code text-primary"
                     >
-                      <option value={115200}>115200 bps</option>
-                      <option value={57600}>57600 bps</option>
+                      <option value={115200}>115200 bps (Optiboot)</option>
+                      <option value={57600}>57600 bps (Old Bootloader)</option>
                       <option value={9600}>9600 bps</option>
                     </select>
                     <button
                       type="button"
-                      disabled={!compileResult.ok || usbBusy}
+                      disabled={!canFlashUsb || usbBusy}
                       onClick={() => void handleUsbFlash()}
                       className="h-9 px-4 rounded bg-accent-primary text-white text-xs font-semibold hover:brightness-110 inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
                     >
                       <Usb className="w-3.5 h-3.5" />
-                      <span>{usbBusy ? 'Flashing...' : 'Connect & Flash USB'}</span>
+                      <span>
+                        {realCompiling ? 'Compiling...' : usbBusy ? 'Flashing...' : 'Connect & Flash USB'}
+                      </span>
                     </button>
                   </div>
                 </div>

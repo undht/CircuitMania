@@ -4,3 +4,4 @@ dist
 .dev.pid
 .playwright-cli/
 public/assets/
+.arduino/
