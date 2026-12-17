@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { blocksToCode } from '../hardware/blocksToCode';
 import { codeToBlocks } from '../hardware/codeToBlocks';
 import { compileSketch } from '../hardware/compiler';
+import { compileViaHexi } from '../hardware/hexiCompiler';
 import { getBlankSketchCode, SKETCH_PRESETS } from '../hardware/presets';
 import { DEFAULT_BOARD_INPUTS, simulateProgram } from '../hardware/simulator';
 import type {
@@ -565,8 +566,10 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
   compileWithAvrBackend: async () => {
     const reqSeq = ++compileReqCounter;
     const st = get();
+
+    // 1. Try local/AI Studio Express avr-gcc backend if available
     try {
-      const resp = await fetch('/api/compile', {
+      const resp = await fetch('./api/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: st.code, board: st.board }),
@@ -579,47 +582,48 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
         data = null;
       }
       if (reqSeq !== compileReqCounter) return;
-      if (!data) {
-        set({
+      if (data && (resp.ok || 'diagnostics' in data)) {
+        set((cur) => ({
           realCompiling: false,
-          realCompileSource: 'simulator',
-          realCompileError: `AVR compile server unavailable (HTTP ${resp.status}). Use the live app server to compile.`,
-        });
+          realCompileSource: 'avr-gcc',
+          realCompileError: null,
+          compileResult: {
+            ...cur.compileResult,
+            ok: Boolean(data.ok),
+            flashBytes: typeof data.flashBytes === 'number' ? data.flashBytes : cur.compileResult.flashBytes,
+            flashMaxBytes:
+              typeof data.flashMaxBytes === 'number' ? data.flashMaxBytes : cur.compileResult.flashMaxBytes,
+            sramBytes: typeof data.sramBytes === 'number' ? data.sramBytes : cur.compileResult.sramBytes,
+            sramMaxBytes:
+              typeof data.sramMaxBytes === 'number' ? data.sramMaxBytes : cur.compileResult.sramMaxBytes,
+            diagnostics: Array.isArray(data.diagnostics) ? data.diagnostics : cur.compileResult.diagnostics,
+            hexLines: Array.isArray(data.hexLines) ? data.hexLines : cur.compileResult.hexLines,
+            assemblyPreview: Array.isArray(data.assemblyPreview)
+              ? data.assemblyPreview
+              : cur.compileResult.assemblyPreview,
+            binarySize: typeof data.binarySize === 'number' ? data.binarySize : cur.compileResult.binarySize,
+            compiledAt: typeof data.compiledAt === 'string' ? data.compiledAt : cur.compileResult.compiledAt,
+          },
+        }));
         return;
       }
-      if (!resp.ok && !('diagnostics' in data)) {
-        set({
-          realCompiling: false,
-          realCompileSource: 'simulator',
-          realCompileError: data.error || `Compiler HTTP ${resp.status}`,
-        });
-        return;
-      }
-      set((cur) => ({
+    } catch {
+      // Fall through to browser-based cloud AVR compiler
+    }
+
+    // 2. Fallback for static hosting (GitHub Pages / Cloudflare Pages): compile directly via CORS cloud AVR compiler
+    try {
+      const hexiResult = await compileViaHexi(st.code, st.board);
+      if (reqSeq !== compileReqCounter) return;
+      set({
         realCompiling: false,
         realCompileSource: 'avr-gcc',
         realCompileError: null,
-        compileResult: {
-          ...cur.compileResult,
-          ok: Boolean(data.ok),
-          flashBytes: typeof data.flashBytes === 'number' ? data.flashBytes : cur.compileResult.flashBytes,
-          flashMaxBytes:
-            typeof data.flashMaxBytes === 'number' ? data.flashMaxBytes : cur.compileResult.flashMaxBytes,
-          sramBytes: typeof data.sramBytes === 'number' ? data.sramBytes : cur.compileResult.sramBytes,
-          sramMaxBytes:
-            typeof data.sramMaxBytes === 'number' ? data.sramMaxBytes : cur.compileResult.sramMaxBytes,
-          diagnostics: Array.isArray(data.diagnostics) ? data.diagnostics : cur.compileResult.diagnostics,
-          hexLines: Array.isArray(data.hexLines) ? data.hexLines : cur.compileResult.hexLines,
-          assemblyPreview: Array.isArray(data.assemblyPreview)
-            ? data.assemblyPreview
-            : cur.compileResult.assemblyPreview,
-          binarySize: typeof data.binarySize === 'number' ? data.binarySize : cur.compileResult.binarySize,
-          compiledAt: typeof data.compiledAt === 'string' ? data.compiledAt : cur.compileResult.compiledAt,
-        },
-      }));
+        compileResult: hexiResult,
+      });
     } catch (err) {
       if (reqSeq !== compileReqCounter) return;
-      const msg = err instanceof Error ? err.message : 'Unable to reach AVR compiler backend.';
+      const msg = err instanceof Error ? err.message : 'Unable to compile AVR firmware.';
       set({
         realCompiling: false,
         realCompileSource: 'simulator',

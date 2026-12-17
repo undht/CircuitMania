@@ -5,6 +5,7 @@ import { codeToBlocks } from './codeToBlocks';
 import { compileSketch } from './compiler';
 import { DEFAULT_BOARD_INPUTS, simulateProgram, traceCode } from './simulator';
 import { SKETCH_PRESETS } from './presets';
+import { prepareSketchForHexi } from './hexiCompiler';
 import { parseIntelHex } from './webSerial';
 import type { BlockProgram } from './types';
 
@@ -254,6 +255,15 @@ test('parseIntelHex decodes data records into 128-byte aligned ATmega328P flash 
   assert.equal(bytes[2], 0x34);
   assert.equal(bytes[3], 0x00);
   assert.equal(bytes[4], 0xff);
+});
+
+test('prepareSketchForHexi inlines pure Wire.h ElectroLab shim when ElectroLab.h is included', () => {
+  const tree = SKETCH_PRESETS.find((p) => p.id === 'electrolab-christmas-tree')!;
+  const prepared = prepareSketchForHexi(tree.code);
+  assert.ok(!prepared.sketch.includes('#include <ElectroLab.h>'));
+  assert.ok(prepared.sketch.includes('#include <Wire.h>'));
+  assert.ok(prepared.sketch.includes('inline void matrixPixel'));
+  assert.ok(prepared.lineOffset > 20);
 });
 
 
