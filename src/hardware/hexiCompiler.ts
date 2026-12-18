@@ -170,6 +170,17 @@ inline void neoSetPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b) {
 inline void neoAction(const char* action) {
   if (action && strcmp(action, "clear") == 0) {
     for (uint8_t i = 0; i < 24; i++) _elNeoBuf[i] = 0;
+  } else if (action && strcmp(action, "rainbow") == 0) {
+    static const uint8_t pal[8][3] = {
+      {255, 0, 0}, {255, 127, 0}, {255, 255, 0}, {0, 255, 0},
+      {0, 255, 255}, {0, 100, 255}, {148, 0, 211}, {255, 0, 150}
+    };
+    uint16_t limit = _elNeoCount > 8 ? 8 : _elNeoCount;
+    for (uint16_t i = 0; i < limit; i++) {
+      _elNeoBuf[i * 3 + 0] = pal[i & 7][0];
+      _elNeoBuf[i * 3 + 1] = pal[i & 7][1];
+      _elNeoBuf[i * 3 + 2] = pal[i & 7][2];
+    }
   }
   _elNeoShow();
 }
@@ -231,6 +242,10 @@ inline int readSensor(const char* kind, uint8_t pin1, uint8_t pin2 = 255) {
     digitalWrite(pin1, HIGH); delayMicroseconds(10);
     digitalWrite(pin1, LOW);
     return (int)(pulseIn(pin2, HIGH, 25000UL) * 0.0343 / 2.0);
+  }
+  if (strcmp(kind, "button") == 0 || strcmp(kind, "tilt") == 0) {
+    pinMode(pin1, INPUT_PULLUP);
+    return digitalRead(pin1);
   }
   return analogRead(pin1);
 }

@@ -228,6 +228,27 @@ export const CodeEditor: React.FC = () => {
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <label
+            className="h-6 px-2 rounded border border-subtle text-[11px] font-medium bg-panel text-primary hover:bg-hover inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            title="Import an .ino or .cpp sketch file"
+          >
+            <span>Import .ino</span>
+            <input
+              type="file"
+              accept=".ino,.cpp,.c,.txt"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                void file.text().then((txt) => {
+                  useCircuitStore.getState().updateCode(txt);
+                  useCircuitStore.getState().syncCodeToBlocks();
+                  useCircuitStore.getState().showToast(`Imported ${file.name}`);
+                });
+              }}
+            />
+          </label>
           <button
             type="button"
             onClick={() => {

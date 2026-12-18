@@ -44,6 +44,7 @@ interface CircuitState {
   playSpeed: number;
   compileResult: CompileResult;
   compileModalOpen: boolean;
+  toolsModalOpen: boolean;
   realCompiling: boolean;
   realCompileSource: 'avr-gcc' | 'simulator';
   realCompileError: string | null;
@@ -79,6 +80,8 @@ interface CircuitState {
   openCompileModal: () => void;
   compileWithAvrBackend: () => Promise<void>;
   closeCompileModal: () => void;
+  openToolsModal: () => void;
+  closeToolsModal: () => void;
   triggerVirtualFlash: () => void;
   showToast: (msg: string) => void;
   clearToast: () => void;
@@ -202,6 +205,7 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
   playSpeed: 1,
   compileResult: initialCompile,
   compileModalOpen: false,
+  toolsModalOpen: false,
   realCompiling: false,
   realCompileSource: 'simulator',
   realCompileError: null,
@@ -647,6 +651,9 @@ export const useCircuitStore = create<CircuitState>((set, get) => ({
           : s.compileResult,
     }));
   },
+
+  openToolsModal: () => set({ toolsModalOpen: true }),
+  closeToolsModal: () => set({ toolsModalOpen: false }),
 
   triggerVirtualFlash: () => {
     const st = get();

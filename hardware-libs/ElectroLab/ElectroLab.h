@@ -119,6 +119,12 @@ inline void neoAction(const char* action) {
   if (_elNeo == nullptr) return;
   if (strcmp(action, "clear") == 0) {
     _elNeo->clear();
+  } else if (strcmp(action, "rainbow") == 0) {
+    uint16_t n = _elNeo->numPixels();
+    for (uint16_t i = 0; i < n; i++) {
+      uint16_t hue = (uint16_t)((i * 65536UL) / (n > 0 ? n : 1));
+      _elNeo->setPixelColor(i, _elNeo->gamma32(_elNeo->ColorHSV(hue)));
+    }
   }
   _elNeo->show();
 }
@@ -200,6 +206,10 @@ inline int readSensor(const char* kind, uint8_t pin1, uint8_t pin2 = 255) {
     digitalWrite(pin1, LOW);
     long dur = pulseIn(pin2, HIGH, 25000UL);
     return (int)(dur * 0.0343 / 2.0);
+  }
+  if (strcmp(kind, "button") == 0 || strcmp(kind, "tilt") == 0) {
+    pinMode(pin1, INPUT_PULLUP);
+    return digitalRead(pin1);
   }
   return analogRead(pin1);
 }

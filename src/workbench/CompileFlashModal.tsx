@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,18 +6,27 @@ import {
   Download,
   Loader2,
   Play,
+  RefreshCw,
+  Send,
+  Terminal,
   Usb,
   X,
 } from 'lucide-react';
 import {
+  MONITOR_BAUD_RATES,
+  SerialMonitorSession,
   flashViaWebSerial,
+  formatSerialPortLabel,
+  getRememberedSerialPort,
   isWebSerialSupported,
+  requestArduinoSerialPort,
   triggerTextDownload,
   type FlashProgressEvent,
+  type SerialPortLike,
 } from '../hardware/webSerial';
 import { useCircuitStore } from './useCircuitStore';
 
-type ModalTab = 'deploy' | 'hex' | 'asm';
+type ModalTab = 'deploy' | 'monitor' | 'hex' | 'asm';
 
 export const CompileFlashModal: React.FC = () => {
   const open = useCircuitStore((s) => s.compileModalOpen);
@@ -33,17 +42,50 @@ export const CompileFlashModal: React.FC = () => {
 
   const [tab, setTab] = useState<ModalTab>('deploy');
   const [baudRate, setBaudRate] = useState<number>(0);
+  const [showAllPorts, setShowAllPorts] = useState<boolean>(false);
+  const [rememberedPort, setRememberedPort] = useState<SerialPortLike | null>(null);
   const [usbStatus, setUsbStatus] = useState<FlashProgressEvent | null>(null);
   const [usbBusy, setUsbBusy] = useState(false);
 
+  // Live USB Serial Monitor state
+  const [monitorBaud, setMonitorBaud] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('circuitmania_monitor_baud'));
+      return Number.isFinite(saved) && saved > 0 ? saved : 9600;
+    } catch {
+      return 9600;
+    }
+  });
+  const [monitorConnected, setMonitorConnected] = useState(false);
+  const [monitorLog, setMonitorLog] = useState<string>('');
+  const [monitorInput, setMonitorInput] = useState<string>('');
+  const monitorSessionRef = useRef<SerialMonitorSession | null>(null);
+  const monitorEndRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
+    void getRememberedSerialPort().then((p) => {
+      if (!cancelled) setRememberedPort(p);
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeCompileModal();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('keydown', onKey);
+      if (monitorSessionRef.current) {
+        void monitorSessionRef.current.stop();
+        monitorSessionRef.current = null;
+        setMonitorConnected(false);
+      }
+    };
   }, [open, closeCompileModal]);
+
+  useEffect(() => {
+    monitorEndRef.current?.scrollIntoView({ behavior: 'auto' });
+  }, [monitorLog]);
 
   if (!open) return null;
 
@@ -60,13 +102,73 @@ export const CompileFlashModal: React.FC = () => {
 
   const canFlashUsb = !realCompiling && realCompileSource === 'avr-gcc' && compileResult.ok && compileResult.hexLines.length > 0;
 
-  const handleUsbFlash = async () => {
+  const stopMonitorIfRunning = async (): Promise<boolean> => {
+    if (monitorSessionRef.current) {
+      await monitorSessionRef.current.stop();
+      monitorSessionRef.current = null;
+      setMonitorConnected(false);
+      return true;
+    }
+    return false;
+  };
+
+  const startMonitor = async (portToUse?: SerialPortLike | null) => {
+    if (!webSerialAvailable) return;
+    await stopMonitorIfRunning();
+    const targetPort = portToUse ?? rememberedPort ?? (await requestArduinoSerialPort(showAllPorts));
+    setRememberedPort(targetPort);
+    const session = new SerialMonitorSession(targetPort);
+    monitorSessionRef.current = session;
+    await session.start(
+      monitorBaud,
+      (chunk) => {
+        setMonitorLog((prev) => {
+          const next = prev + chunk;
+          return next.length > 16_000 ? next.slice(-16_000) : next;
+        });
+      },
+      (reason) => {
+        monitorSessionRef.current = null;
+        setMonitorConnected(false);
+        if (reason) {
+          setMonitorLog((prev) => `${prev}\n[${reason}]\n`);
+        }
+      }
+    );
+    setMonitorConnected(true);
+  };
+
+  const handleUsbFlash = async (useRemembered = false) => {
     if (!canFlashUsb || usbBusy) return;
     setUsbBusy(true);
-    await flashViaWebSerial(compileResult.hexLines, board, baudRate, (ev) => {
-      setUsbStatus(ev);
-    });
+    const wasMonitoring = await stopMonitorIfRunning();
+    const res = await flashViaWebSerial(
+      compileResult.hexLines,
+      board,
+      baudRate,
+      (ev) => {
+        setUsbStatus(ev);
+      },
+      {
+        showAllPorts,
+        existingPort: useRemembered ? rememberedPort : null,
+      }
+    );
+    if (res.port) {
+      setRememberedPort(res.port);
+    }
     setUsbBusy(false);
+    if (res.ok && wasMonitoring && res.port) {
+      await new Promise((r) => setTimeout(r, 250));
+      void startMonitor(res.port).catch(() => {});
+    }
+  };
+
+  const handleSendMonitor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!monitorSessionRef.current || !monitorInput) return;
+    await monitorSessionRef.current.writeLine(`${monitorInput}\n`);
+    setMonitorInput('');
   };
 
   const handleDownloadIno = () => {
@@ -226,10 +328,11 @@ export const CompileFlashModal: React.FC = () => {
         </div>
 
         {/* Sub-tabs */}
-        <div className="px-4 pt-2.5 border-b border-subtle flex items-center gap-1" role="tablist">
+        <div className="px-4 pt-2.5 border-b border-subtle flex items-center gap-1 overflow-x-auto" role="tablist">
           {(
             [
               ['deploy', 'Flash to Hardware'],
+              ['monitor', `USB Serial Monitor${monitorConnected ? ' (Live)' : ''}`],
               ['hex', `Intel HEX (${compileResult.hexLines.length})`],
               ['asm', 'MCU Assembly Preview'],
             ] as const
@@ -240,7 +343,7 @@ export const CompileFlashModal: React.FC = () => {
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-t border-b-2 transition-colors ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-t border-b-2 transition-colors whitespace-nowrap ${
                 tab === id
                   ? 'border-accent-primary text-primary'
                   : 'border-transparent text-secondary hover:text-primary'
@@ -287,7 +390,7 @@ export const CompileFlashModal: React.FC = () => {
                       Connect a real {compileResult.boardLabel} over USB to transmit the compiled Intel HEX image directly from Chrome or Edge.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <select
                       aria-label="USB serial baud rate"
                       value={baudRate}
@@ -301,18 +404,61 @@ export const CompileFlashModal: React.FC = () => {
                       <option value={19200}>19200 bps</option>
                       <option value={9600}>9600 bps</option>
                     </select>
-                    <button
-                      type="button"
-                      disabled={!canFlashUsb || usbBusy}
-                      onClick={() => void handleUsbFlash()}
-                      className="h-9 px-4 rounded bg-accent-primary text-white text-xs font-semibold hover:brightness-110 inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-                    >
-                      <Usb className="w-3.5 h-3.5" />
-                      <span>
-                        {realCompiling ? 'Compiling...' : usbBusy ? 'Flashing...' : 'Connect & Flash USB'}
-                      </span>
-                    </button>
+                    {rememberedPort ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!canFlashUsb || usbBusy}
+                          onClick={() => void handleUsbFlash(true)}
+                          className="h-9 px-3.5 rounded bg-accent-primary text-white text-xs font-semibold hover:brightness-110 inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+                        >
+                          <Usb className="w-3.5 h-3.5" />
+                          <span>
+                            {realCompiling ? 'Compiling...' : usbBusy ? 'Flashing...' : 'Flash Saved Port'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canFlashUsb || usbBusy}
+                          onClick={() => void handleUsbFlash(false)}
+                          title="Choose a different USB serial port"
+                          className="h-9 px-2.5 rounded bg-panel border border-subtle text-xs font-medium text-primary hover:bg-hover inline-flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Switch Port</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canFlashUsb || usbBusy}
+                        onClick={() => void handleUsbFlash(false)}
+                        className="h-9 px-4 rounded bg-accent-primary text-white text-xs font-semibold hover:brightness-110 inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+                      >
+                        <Usb className="w-3.5 h-3.5" />
+                        <span>
+                          {realCompiling ? 'Compiling...' : usbBusy ? 'Flashing...' : 'Connect & Flash USB'}
+                        </span>
+                      </button>
+                    )}
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-secondary">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showAllPorts}
+                      onChange={(e) => setShowAllPorts(e.target.checked)}
+                      className="rounded border-subtle"
+                    />
+                    <span>Show all serial ports (if board is hidden by USB filter)</span>
+                  </label>
+                  {rememberedPort && (
+                    <span className="font-code text-accent-success">
+                      Saved: {formatSerialPortLabel(rememberedPort)}
+                    </span>
+                  )}
                 </div>
 
                 {!webSerialAvailable && (
@@ -351,7 +497,101 @@ export const CompileFlashModal: React.FC = () => {
                     </div>
                   </div>
                 )}
+
+                <div className="text-[11px] text-muted leading-relaxed border-t border-subtle/70 pt-2">
+                  <strong className="text-secondary">Connection tips (ChromeOS / Windows / ElectroLab):</strong>{' '}
+                  Use a data-capable USB cable, turn ElectroLab main power <strong>ON</strong> and Wi-Fi switch <strong>OFF</strong> (Wi-Fi shares UART D0/D1), disable &ldquo;Share with Linux&rdquo; on Chromebooks, and close any other Serial Monitor.
+                </div>
               </div>
+            </div>
+          )}
+
+          {tab === 'monitor' && (
+            <div className="flex flex-col gap-3 h-full">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-accent-primary" />
+                  <span className="text-xs font-semibold text-primary">Live USB Serial Monitor</span>
+                  {rememberedPort && (
+                    <span className="text-[11px] font-code text-secondary">
+                      ({formatSerialPortLabel(rememberedPort)})
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Serial monitor baud rate"
+                    value={monitorBaud}
+                    disabled={monitorConnected}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setMonitorBaud(next);
+                      try {
+                        localStorage.setItem('circuitmania_monitor_baud', String(next));
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="h-8 px-2 rounded bg-elevated border border-subtle text-xs font-code text-primary disabled:opacity-50"
+                  >
+                    {MONITOR_BAUD_RATES.map((b) => (
+                      <option key={b} value={b}>
+                        {b} bps
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!webSerialAvailable}
+                    onClick={() => {
+                      if (monitorConnected) {
+                        void stopMonitorIfRunning();
+                      } else {
+                        void startMonitor().catch((err) => {
+                          setMonitorLog((prev) => `${prev}\n[Error: ${err instanceof Error ? err.message : 'Unable to open port'}]\n`);
+                        });
+                      }
+                    }}
+                    className={`h-8 px-3 rounded text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-40 ${
+                      monitorConnected ? 'bg-accent-danger' : 'bg-accent-primary'
+                    }`}
+                  >
+                    <Usb className="w-3.5 h-3.5" />
+                    <span>{monitorConnected ? 'Disconnect' : 'Connect Monitor'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMonitorLog('')}
+                    className="h-8 px-2.5 rounded bg-elevated border border-subtle text-xs text-secondary hover:text-primary"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-44 p-2.5 rounded bg-canvas border border-subtle font-code text-[11px] text-primary overflow-y-auto whitespace-pre-wrap leading-relaxed">
+                {monitorLog || 'Click "Connect Monitor" to stream live UART output from your Arduino or ElectroLab.'}
+                <div ref={monitorEndRef} />
+              </div>
+
+              <form onSubmit={(e) => void handleSendMonitor(e)} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={monitorInput}
+                  disabled={!monitorConnected}
+                  onChange={(e) => setMonitorInput(e.target.value)}
+                  placeholder={monitorConnected ? 'Send line to board (Enter)...' : 'Connect Serial Monitor to send data...'}
+                  className="flex-1 h-8 px-2.5 rounded bg-elevated border border-subtle text-xs font-code text-primary disabled:opacity-50"
+                />
+                <button
+                  type="submit"
+                  disabled={!monitorConnected || !monitorInput}
+                  className="h-8 px-3 rounded bg-accent-primary text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Send</span>
+                </button>
+              </form>
             </div>
           )}
 

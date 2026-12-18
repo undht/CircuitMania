@@ -18,27 +18,100 @@ export const ARDUINO_USB_FILTERS: SerialPortFilter[] = [
   { usbVendorId: 0x1a86, usbProductId: 0x7523 }, // WCH CH340 (ElectroLab / Uno clones)
   { usbVendorId: 0x1a86, usbProductId: 0x5523 }, // WCH CH341
   { usbVendorId: 0x1a86 }, // Other WCH CH34x / CH9102
+  { usbVendorId: 0x4348 }, // WCH CH341/CH340 legacy VID (educational kits)
   { usbVendorId: 0x2341 }, // Arduino LLC
   { usbVendorId: 0x2a03 }, // Arduino.org
   { usbVendorId: 0x0403 }, // FTDI FT232R / FT231X
   { usbVendorId: 0x10c4 }, // Silicon Labs CP210x
   { usbVendorId: 0x067b }, // Prolific PL2303
   { usbVendorId: 0x04d8 }, // Microchip MCP2200 / MCP2221
+  { usbVendorId: 0x04b4 }, // Cypress USB-UART
+  { usbVendorId: 0x04d9, usbProductId: 0xb534 }, // Holtek USB-UART
   { usbVendorId: 0x1b4f }, // SparkFun
   { usbVendorId: 0x239a }, // Adafruit
+  { usbVendorId: 0x16c0 }, // Van Ooijen Technische Informatica / Teensy
   { usbVendorId: 0x303a }, // Espressif
   { usbVendorId: 0x2e8a }, // Raspberry Pi
 ];
 
-interface NavigatorWithSerial extends Navigator {
-  serial?: {
-    requestPort(options?: { filters?: SerialPortFilter[] }): Promise<SerialPortLike>;
-    getPorts?(): Promise<SerialPortLike[]>;
-  };
+interface SerialEventTarget {
+  requestPort(options?: { filters?: SerialPortFilter[] }): Promise<SerialPortLike>;
+  getPorts?(): Promise<SerialPortLike[]>;
+  addEventListener?(type: 'connect' | 'disconnect', listener: (ev: Event) => void): void;
+  removeEventListener?(type: 'connect' | 'disconnect', listener: (ev: Event) => void): void;
 }
+
+interface NavigatorWithSerial extends Navigator {
+  serial?: SerialEventTarget;
+}
+
+export const LAST_SERIAL_PORT_KEY = 'circuitmania_last_serial_port';
 
 export function isWebSerialSupported(): boolean {
   return typeof navigator !== 'undefined' && 'serial' in navigator;
+}
+
+export function rememberSerialPort(port: SerialPortLike): void {
+  try {
+    if (typeof localStorage === 'undefined' || !port.getInfo) return;
+    const info = port.getInfo();
+    if (info.usbVendorId !== undefined || info.usbProductId !== undefined) {
+      localStorage.setItem(
+        LAST_SERIAL_PORT_KEY,
+        JSON.stringify({
+          usbVendorId: info.usbVendorId ?? null,
+          usbProductId: info.usbProductId ?? null,
+        })
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function getAuthorizedSerialPorts(): Promise<SerialPortLike[]> {
+  if (!isWebSerialSupported()) return [];
+  const nav = navigator as NavigatorWithSerial;
+  if (!nav.serial?.getPorts) return [];
+  try {
+    return await nav.serial.getPorts();
+  } catch {
+    return [];
+  }
+}
+
+export async function getRememberedSerialPort(): Promise<SerialPortLike | null> {
+  const ports = await getAuthorizedSerialPorts();
+  if (ports.length === 0) return null;
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_SERIAL_PORT_KEY) : null;
+    if (raw) {
+      const saved = JSON.parse(raw) as { usbVendorId?: number | null; usbProductId?: number | null };
+      const match = ports.find((p) => {
+        const info = p.getInfo?.();
+        if (!info) return false;
+        const vidMatch = saved.usbVendorId == null || info.usbVendorId === saved.usbVendorId;
+        const pidMatch = saved.usbProductId == null || info.usbProductId === saved.usbProductId;
+        return vidMatch && pidMatch;
+      });
+      if (match) return match;
+    }
+  } catch {
+    // ignore parse errors
+  }
+  return ports[0] ?? null;
+}
+
+export async function requestArduinoSerialPort(showAllPorts = false): Promise<SerialPortLike> {
+  if (!isWebSerialSupported()) {
+    throw new Error('Web Serial API is not supported in this browser.');
+  }
+  const nav = navigator as NavigatorWithSerial;
+  const port = await nav.serial!.requestPort(
+    showAllPorts ? undefined : { filters: ARDUINO_USB_FILTERS }
+  );
+  rememberSerialPort(port);
+  return port;
 }
 
 export interface FlashProgressEvent {
@@ -259,6 +332,30 @@ async function sendStkCommand(
   return resp.slice(1, 1 + expectedExtraBytes);
 }
 
+async function openPortWithRetry(port: SerialPortLike, baudRate: number, retries = 2): Promise<void> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      await port.open({ baudRate });
+      return;
+    } catch (err) {
+      lastErr = err;
+      const name = err instanceof Error ? err.name : '';
+      if (attempt < retries && (name === 'InvalidStateError' || name === 'NetworkError')) {
+        try {
+          await port.close();
+        } catch {
+          // ignore close errors before retry
+        }
+        await new Promise((r) => setTimeout(r, 220));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
 async function pulseArduinoReset(
   port: SerialPortLike,
   polarity: 'standard' | 'inverted'
@@ -266,17 +363,19 @@ async function pulseArduinoReset(
   if (!port.setSignals) return;
   try {
     if (polarity === 'standard') {
-      // Exact avrdude arduino_open() sequence: unload 100nF RESET cap, then pulse DTR/RTS
+      // Unload 100nF RESET cap, pulse DTR/RTS low (true), then release cleanly so Optiboot runs
       await port.setSignals({ dataTerminalReady: false, requestToSend: false });
       await new Promise((r) => setTimeout(r, 250));
       await port.setSignals({ dataTerminalReady: true, requestToSend: true });
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 80));
+      await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+      await new Promise((r) => setTimeout(r, 60));
     } else {
       // Inverted edge fallback for adapters/boards that reset on true -> false transition
       await port.setSignals({ dataTerminalReady: true, requestToSend: true });
       await new Promise((r) => setTimeout(r, 250));
       await port.setSignals({ dataTerminalReady: false, requestToSend: false });
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 80));
     }
   } catch {
     // Some USB-serial drivers disallow setSignals; continue to sync attempts
@@ -317,8 +416,8 @@ export async function flashViaWebSerial(
   board: BoardType,
   baudRate: number,
   onProgress: (ev: FlashProgressEvent) => void,
-  options?: { showAllPorts?: boolean }
-): Promise<{ ok: boolean; message: string }> {
+  options?: { showAllPorts?: boolean; existingPort?: SerialPortLike | null }
+): Promise<{ ok: boolean; message: string; port?: SerialPortLike }> {
   if (!isWebSerialSupported()) {
     const msg =
       'Web Serial API is not available in this browser context. Use Chrome or Edge over HTTPS/localhost, or download the compiled .hex / .ino artifact.';
@@ -333,8 +432,7 @@ export async function flashViaWebSerial(
     return { ok: false, message: msg };
   }
 
-  const nav = navigator as NavigatorWithSerial;
-  let port: SerialPortLike | null = null;
+  let port: SerialPortLike | null = options?.existingPort ?? null;
   let readerHelper: BufferedSerialReader | null = null;
   let writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
 
@@ -361,15 +459,17 @@ export async function flashViaWebSerial(
   };
 
   try {
-    onProgress({
-      phase: 'connecting',
-      percent: 5,
-      message: `Select your ${board === 'arduino-uno' ? 'Arduino Uno' : 'ElectroLab'} USB serial port...`,
-    });
+    if (!port) {
+      onProgress({
+        phase: 'connecting',
+        percent: 5,
+        message: `Select your ${board === 'arduino-uno' ? 'Arduino Uno' : 'ElectroLab'} USB serial port...`,
+      });
+      port = await requestArduinoSerialPort(Boolean(options?.showAllPorts));
+    } else {
+      rememberSerialPort(port);
+    }
 
-    port = await nav.serial!.requestPort(
-      options?.showAllPorts ? undefined : { filters: ARDUINO_USB_FILTERS }
-    );
     const candidateBauds = getCandidateBaudRates(baudRate);
     let activeBaud: number | null = null;
 
@@ -381,7 +481,7 @@ export async function flashViaWebSerial(
         message: `Resetting & probing STK500v1 bootloader at ${tryBaud} baud...`,
       });
 
-      await port.open({ baudRate: tryBaud });
+      await openPortWithRetry(port, tryBaud);
       if (!port.readable || !port.writable) {
         throw new Error('Serial port streams are unavailable.');
       }
@@ -389,7 +489,7 @@ export async function flashViaWebSerial(
       writer = port.writable.getWriter();
       readerHelper = new BufferedSerialReader(port.readable);
 
-      // 1. Standard avrdude DTR/RTS pulse (false -> true) + fast sync burst inside Optiboot window
+      // 1. Standard avrdude DTR/RTS pulse (false -> true -> false) + fast sync burst inside Optiboot window
       await pulseArduinoReset(port, 'standard');
       await readerHelper.drain(15);
       let synced = await probeSyncLoop(writer, readerHelper, 10, 75);
@@ -524,7 +624,7 @@ export async function flashViaWebSerial(
       board === 'arduino-uno' ? 'Arduino Uno' : 'ElectroLab'
     } at ${activeBaud} baud.`;
     onProgress({ phase: 'done', percent: 100, message: okMsg });
-    return { ok: true, message: okMsg };
+    return { ok: true, message: okMsg, port };
   } catch (err) {
     const errMsg =
       err instanceof Error
@@ -533,9 +633,115 @@ export async function flashViaWebSerial(
           : err.message
         : 'USB serial upload failed.';
     onProgress({ phase: 'error', percent: 0, message: errMsg });
-    return { ok: false, message: errMsg };
+    return { ok: false, message: errMsg, port: port ?? undefined };
   } finally {
     await cleanupStreamsAndClose();
+  }
+}
+
+export const MONITOR_BAUD_RATES = [115200, 57600, 38400, 19200, 9600, 4800, 2400, 1200] as const;
+
+export function formatSerialPortLabel(port: SerialPortLike): string {
+  const info = port.getInfo?.();
+  if (!info || (info.usbVendorId === undefined && info.usbProductId === undefined)) {
+    return 'Authorized USB Serial Device';
+  }
+  const vid = info.usbVendorId !== undefined ? `0x${info.usbVendorId.toString(16).toUpperCase().padStart(4, '0')}` : '----';
+  const pid = info.usbProductId !== undefined ? `0x${info.usbProductId.toString(16).toUpperCase().padStart(4, '0')}` : '----';
+  if (info.usbVendorId === 0x1a86 || info.usbVendorId === 0x4348) return `CH340/CH341 USB-Serial (${vid}:${pid})`;
+  if (info.usbVendorId === 0x2341 || info.usbVendorId === 0x2a03) return `Arduino USB (${vid}:${pid})`;
+  if (info.usbVendorId === 0x0403) return `FTDI USB-UART (${vid}:${pid})`;
+  if (info.usbVendorId === 0x10c4) return `CP210x USB-UART (${vid}:${pid})`;
+  return `USB Serial (${vid}:${pid})`;
+}
+
+export class SerialMonitorSession {
+  private port: SerialPortLike;
+  private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+  private decoder = new TextDecoder();
+  private encoder = new TextEncoder();
+  private running = false;
+
+  constructor(port: SerialPortLike) {
+    this.port = port;
+  }
+
+  getPort(): SerialPortLike {
+    return this.port;
+  }
+
+  async start(
+    baudRate: number,
+    onData: (text: string) => void,
+    onClose?: (reason?: string) => void
+  ): Promise<void> {
+    if (this.running) return;
+    await openPortWithRetry(this.port, baudRate);
+    if (!this.port.readable || !this.port.writable) {
+      throw new Error('Serial monitor streams are unavailable.');
+    }
+    this.running = true;
+    this.writer = this.port.writable.getWriter();
+    this.reader = this.port.readable.getReader();
+
+    const readLoop = async () => {
+      try {
+        while (this.running && this.reader) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          if (value && value.length > 0) {
+            onData(this.decoder.decode(value, { stream: true }));
+          }
+        }
+      } catch (err) {
+        if (this.running) {
+          onClose?.(err instanceof Error ? err.message : 'Serial monitor disconnected.');
+          return;
+        }
+      } finally {
+        if (this.running) {
+          this.running = false;
+          onClose?.();
+        }
+      }
+    };
+    void readLoop();
+  }
+
+  async writeLine(text: string): Promise<void> {
+    if (!this.writer || !this.running) return;
+    await this.writer.write(this.encoder.encode(text));
+  }
+
+  async stop(): Promise<void> {
+    this.running = false;
+    if (this.reader) {
+      try {
+        await this.reader.cancel();
+      } catch {
+        // ignore cancel errors
+      }
+      try {
+        this.reader.releaseLock();
+      } catch {
+        // ignore unlock errors
+      }
+      this.reader = null;
+    }
+    if (this.writer) {
+      try {
+        this.writer.releaseLock();
+      } catch {
+        // ignore unlock errors
+      }
+      this.writer = null;
+    }
+    try {
+      await this.port.close();
+    } catch {
+      // ignore close errors
+    }
   }
 }
 

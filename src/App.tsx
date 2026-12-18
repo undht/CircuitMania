@@ -24,6 +24,9 @@ const CodeEditor = lazy(() =>
 const CompileFlashModal = lazy(() =>
   import('./workbench/CompileFlashModal').then((m) => ({ default: m.CompileFlashModal }))
 );
+const HardwareToolsModal = lazy(() =>
+  import('./workbench/HardwareToolsModal').then((m) => ({ default: m.HardwareToolsModal }))
+);
 const ElectroLabBoardSvg = lazy(() =>
   import('./workbench/ElectroLabBoardSvg').then((m) => ({ default: m.ElectroLabBoardSvg }))
 );
@@ -216,6 +219,7 @@ export default function App() {
   const canUndo = useCircuitStore((s) => s.undoStack.length > 0);
   const canRedo = useCircuitStore((s) => s.redoStack.length > 0);
   const compileModalOpen = useCircuitStore((s) => s.compileModalOpen);
+  const toolsModalOpen = useCircuitStore((s) => s.toolsModalOpen);
 
   const setBoard = useCircuitStore((s) => s.setBoard);
   const setViewMode = useCircuitStore((s) => s.setViewMode);
@@ -473,6 +477,12 @@ export default function App() {
       {compileModalOpen && (
         <Suspense fallback={null}>
           <CompileFlashModal />
+        </Suspense>
+      )}
+
+      {toolsModalOpen && (
+        <Suspense fallback={null}>
+          <HardwareToolsModal />
         </Suspense>
       )}
 

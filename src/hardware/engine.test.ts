@@ -6,7 +6,13 @@ import { compileSketch } from './compiler';
 import { DEFAULT_BOARD_INPUTS, simulateProgram, traceCode } from './simulator';
 import { SKETCH_PRESETS } from './presets';
 import { prepareSketchForHexi } from './hexiCompiler';
-import { findStkSyncEnd, getCandidateBaudRates, parseIntelHex } from './webSerial';
+import {
+  ARDUINO_USB_FILTERS,
+  findStkSyncEnd,
+  formatSerialPortLabel,
+  getCandidateBaudRates,
+  parseIntelHex,
+} from './webSerial';
 import type { BlockProgram } from './types';
 
 test('Blocks -> Code -> Blocks round-trip preserves Arduino sketch structure', () => {
@@ -271,6 +277,31 @@ test('webSerial helpers probe standard ATmega328P baud rates and scan past noise
   assert.deepEqual(getCandidateBaudRates(57600), [57600]);
   assert.equal(findStkSyncEnd([0x00, 0xfe, 0x14, 0x10]), 4);
   assert.equal(findStkSyncEnd([0x14, 0x00, 0x10]), -1);
+});
+
+test('ARDUINO_USB_FILTERS covers CH340/CH341, legacy 0x4348, Arduino, FTDI, CP210x, and Cypress', () => {
+  const vids = new Set(ARDUINO_USB_FILTERS.map((f) => f.usbVendorId));
+  for (const expected of [0x1a86, 0x4348, 0x2341, 0x2a03, 0x0403, 0x10c4, 0x04b4]) {
+    assert.ok(vids.has(expected), `Missing USB VID 0x${expected.toString(16)}`);
+  }
+  assert.match(
+    formatSerialPortLabel({
+      open: async () => {},
+      close: async () => {},
+      readable: null,
+      writable: null,
+      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+    }),
+    /CH340\/CH341/
+  );
+});
+
+test('ElectroLab Hexi shim supports digital button/tilt readSensor and NeoPixel rainbow', () => {
+  const prepared = prepareSketchForHexi(`#include <ElectroLab.h>
+void setup() { neoInit(6, 8); }
+void loop() { int b = readSensor("button", 2); neoAction("rainbow"); }`);
+  assert.ok(prepared.sketch.includes('strcmp(kind, "button") == 0'));
+  assert.ok(prepared.sketch.includes('strcmp(action, "rainbow") == 0'));
 });
 
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Moon, Play, Sun, Upload } from 'lucide-react';
+import { Moon, Play, Sun, Upload, Wrench } from 'lucide-react';
 import { getPresetsForBoard } from '../hardware/presets';
 import { CircuitBrandLogo } from './CircuitBrandLogo';
 import { useCircuitStore } from './useCircuitStore';
@@ -17,6 +17,7 @@ export const TopBar: React.FC = React.memo(function TopBar() {
   const selectPreset = useCircuitStore((s) => s.selectPreset);
   const runCompileAndTrace = useCircuitStore((s) => s.runCompileAndTrace);
   const openCompileModal = useCircuitStore((s) => s.openCompileModal);
+  const openToolsModal = useCircuitStore((s) => s.openToolsModal);
 
   return (
     <header className="shrink-0 h-12 px-3.5 border-b border-subtle bg-panel flex items-center justify-between gap-4 select-none">
@@ -84,8 +85,18 @@ export const TopBar: React.FC = React.memo(function TopBar() {
         </select>
       </div>
 
-      {/* Zone 3: Run Trace, Upload to Board & Theme Toggle */}
+      {/* Zone 3: Tools, Run Trace, Upload to Board & Theme Toggle */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={openToolsModal}
+          title="Matrix 8×8, LCD Custom Char, and RGB Color Tools"
+          className="h-8 px-2.5 rounded bg-panel border border-subtle text-primary text-xs font-medium hover:bg-hover inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+        >
+          <Wrench className="w-3.5 h-3.5 text-accent-primary" />
+          <span className="hidden xl:inline">Tools</span>
+        </button>
+
         <button
           type="button"
           onClick={runCompileAndTrace}
